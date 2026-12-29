@@ -6,6 +6,11 @@ const Oval = (() => {
  const velvet=["#a92d40","#155789","#087969","#693c99","#b04c18","#26507a"];
  const money=x=>"$"+Math.abs(x).toLocaleString("zh-TW");
  const signed=x=>(x>0?"+":x<0?"−":"")+money(x);
+ // The server has settled before the first flip. Keep the prior total visible
+ // until everyone's cards are face up, including after a reconnect.
+ function runningTotal(p,revealing){
+  return (p.net??0)-(revealing?(p.delta??0):0)
+ }
  const family='"Microsoft JhengHei","PingFang TC",sans-serif';
  function clock(s,now){
   const t=s.reveal, count=s.hands.length;
@@ -171,9 +176,9 @@ const Oval = (() => {
   const tile=s.mode==="tile", hand=s.hands[p.turn], on=p.turn===frame.turn&&!!hand;
   const elapsed=hand?frame.progress-p.turn:-1;
   const active=on&&frame.playing,shown=elapsed>=.78&&frame.collect==null;
-  const tight=h<72, flat=h<72&&tile&&w>164;
+  const flat=h<76&&tile&&w>164;
   const wide=base&&w>390&&h>66;
-  const badge=Math.min(tight?30:56,w*.37,h*(flat?.74:.36));
+  const badge=Math.min(56,w*.38,Math.max(33,h*(flat?.68:.36)));
   const plateW=Math.min(w*(flat?.59:.96),badge*3.65,wide?w*.32:205);
   const gap=Math.min(6,h*.042);
   const area=flat?w-plateW-6:wide?w-plateW*2-8:w*.95;
@@ -182,13 +187,16 @@ const Oval = (() => {
   const px=wide?x-w*.5+plateW*.5:flat?x-w*.5+plateW*.5:x;
   const py=wide||flat?y:y+(base?1:-1)*(ch*.54+gap*.7);
   const cx=flat?x+w*.5-area*.5:x,cy=wide||flat?y:y+(base?-1:1)*(badge*.5+gap*.6);
-  const a=badge*.47,left=px-plateW/2,ax=left+a,ty=py-badge*.18;
-  const nameSize=clamp(9,badge*.34,18);
+  const a=badge*.47,left=px-plateW/2,ax=left+a;
+  const total=runningTotal(p,frame.playing);
+  const triple=!!s.banker;
+  const nameSize=clamp(9,badge*(triple?.29:.34),17);
+  const ty=py-badge*(triple?.29:.18),subY=triple?py:py+badge*.2;
   const tx=left+badge+(plateW-badge)*.5;
-  const txW=plateW-badge-8;
+  const txW=plateW-badge-12;
   const settled=s.finished&&!frame.playing&&p.delta!=null;
   const waiting=s.deal&&frame.dealing>=1;
-  const sub=settled?signed(p.delta):waiting?(p.ready?"已組好":"組牌中"):p.bet?money(p.bet[1]):p.host?"坐莊":s.banker?"待下注":"已入座";
+  const sub=settled?(triple?"本局 ":"")+signed(p.delta):waiting?(p.ready?"已組好":"組牌中"):p.bet?money(p.bet[1]):p.host?"坐莊":s.banker?"待下注":"已入座";
   c.save();
   c.shadowBlur=active?15:4;c.shadowColor=active?"#fffe92":"#220617bb";c.shadowOffsetY=active?0:2;
   box(c,left,py-a,plateW,a*2,a,grad(c,py-a,a*2,active?["#9c4110","#51120e"]:["#412026","#180e19"]),active?"#fff6a5":"#d69b4c",active?2:1);
@@ -206,16 +214,19 @@ const Oval = (() => {
   }
   label(c,trim(c,p.name,nameSize,txW),tx,ty,nameSize,"#fff6e5",txW);
   const subColor=settled?(p.delta<0?"#ff908b":p.delta>0?"#6cffd1":"#fff3c5"):waiting&&p.ready?"#6cffd1":"#ffda82";
-  const subSize=clamp(9,badge*(settled?.38:.30),settled?21:16);
+  const subSize=clamp(9,badge*(triple?.272:.32),16);
   c.font="700 "+subSize+"px "+family;
   const subWidth=c.measureText(sub).width;
   const chip=!waiting&&p.bet&&(!s.finished||frame.playing)&&subWidth+subSize*1.5<txW;
   if(chip){
-   const rx=tx-subWidth/2-2,ry=py+badge*.2;
+   const rx=tx-subWidth/2-2,ry=subY;
    disc(c,rx,ry,subSize*.48,"#dc8421","#ffdf91");
    disc(c,rx,ry,subSize*.31,"#ffc958","#ad6113");
   }
-  label(c,sub,tx+(chip?subSize*.63:0),py+badge*.2,subSize,subColor,txW);
+  label(c,sub,tx+(chip?subSize*.63:0),subY,subSize,subColor,txW);
+  if(triple){
+   label(c,"總計 "+signed(total),tx,py+badge*.287,subSize,total>0?"#6cffd1":total<0?"#ff9898":"#ffe1ac",txW)
+  }
   if(p.host){
    const radius=Math.max(9,a*.48),bx=ax+a*.8,by=py-a*.63;
    disc(c,bx,by,radius,"#c11921","#ffdf70",1.8);
@@ -360,5 +371,5 @@ const Oval = (() => {
   window.addEventListener("resize",draw);
   if(window.ResizeObserver)new ResizeObserver(draw).observe(document.getElementById("oval"))
  }
- return {update,clock,status,layout,surface,paint}
+ return {update,clock,status,layout,surface,paint,runningTotal}
 })();

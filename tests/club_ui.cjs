@@ -17,6 +17,8 @@ class Node{
  get firstChild(){return this.children[0]}
  get firstElementChild(){return this}
  setAttribute(){}
+ showModal(){this.open=true}
+ close(){this.open=false}
  querySelector(){return this}
  play(){return Promise.resolve()}
 }
@@ -53,11 +55,16 @@ function checkTurns(){
   assert.equal(audio[i],s.mode==='tile'?'tile':'deal');
   assert.ok(get('verdict').textContent.includes(s.hands[i].title));
   assert.equal(get('more').children.length,0);
+  assert.equal(get('myNet').textContent,'$0');
+  for(const row of get('netRows').children)assert.equal(row.children[2].textContent,'$0');
   for(const row of get('rows').children)assert.equal(row.children[2].textContent,'—');
   if(s.mode==='niu')assert.equal(drawn.filter(x=>x.endsWith('/back.png')).length,(4-i)*5);
   else assert.ok(!drawn.some(x=>x.endsWith('/jade.png')));
  }
  assert.equal(get('more').children.length,5);
+ assert.equal(get('myNet').textContent,vm.runInNewContext('signed(state.delta)',context));
+ assert.equal(get('netRows').children.length,5);
+ assert.match(get('through').textContent,/1 局/);
  assert.equal(get('primary').disabled,false);
 }
 setImmediate(async()=>{
@@ -92,16 +99,34 @@ setImmediate(async()=>{
  assert.match(get('verdict').textContent,/\$/);
  assert.equal(get('primary').textContent,'下一局');
  assert.equal(get('rows').children.length,5);
+ const firstTotal=get('myNet').textContent;
+ get('tally').onclick();
+ assert.equal(get('totals').open,true);
  await get('primary').onclick();
  assert.equal(get('primary').textContent,'收牌中…');
  advance(now+1000);
+ assert.equal(get('myNet').textContent,firstTotal);
+ assert.match(get('through').textContent,/1 局/);
  assert.equal(get('primary').textContent,'下注並發牌');
  for(const b of selectors['[data-mode]'].slice(1)){
     await b.onclick();
+    assert.equal(get('totals').open,false);
+    assert.equal(get('tally').hidden,b.dataset.mode==='dice');
+    assert.equal(get('myNet').textContent,'$0');
     assert.equal(get('primary').textContent,b.dataset.mode==='dice'?'擲骰子':'下注並開牌');
     await get('primary').onclick();await new Promise(resolve=>setImmediate(resolve));
     if(b.dataset.mode==='tile')checkTurns();
     assert.match(get('verdict').textContent,b.dataset.mode==='tile'?/\$/:/點/);
  }
- assert.deepEqual(recordings,[]);console.log('Practice UI logic passed');
+ assert.deepEqual(recordings,[]);
+ vm.runInNewContext(`totals({banker:"A",number:3,finished:true,seats:[
+   {name:"A",host:true,me:true,delta:-50,net:150},{name:"A",delta:50,net:-150}]},true)`,context);
+ assert.equal(get('myNet').textContent,'+$200');
+ assert.equal(get('netRows').children[1].children[2].textContent,'−$200');
+ vm.runInNewContext(`totals({banker:"A",number:3,finished:true,seats:[
+   {name:"A",host:true,me:true,delta:-50,net:150},{name:"A",delta:50,net:-150}]},false)`,context);
+ assert.equal(get('myNet').textContent,'+$150');
+ assert.equal(get('netRows').children[0].children[1].textContent,'−$50');
+ assert.equal(get('netRows').children[1].children[2].textContent,'−$150');
+ console.log('Practice UI logic passed');
 });

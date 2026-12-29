@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#100e23">
 <title>聚樂所 · Grand Royale</title>
-<link rel="stylesheet" href="/static/club/royale.css?v=250">
-<script src="/static/club/oval.js?v=250" defer></script>
-<script src="/static/club/table.js?v=250" defer></script>
+<link rel="stylesheet" href="/static/club/royale.css?v=251">
+<script src="/static/club/oval.js?v=251" defer></script>
+<script src="/static/club/table.js?v=251" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -33,7 +33,11 @@
 <div class="spark">✦</div><div class="spark">✦</div>
 <div class="lights"><small id="english">N I U   N I U</small><h1 id="gameName">妞妞</h1></div>
 </section>
-<div class="bar"><span id="house"></span><span id="counter"></span></div>
+<div class="bar">
+<span id="house"></span>
+<button id="tally" hidden aria-haspopup="dialog" aria-controls="totals">我的總輸贏 <strong id="myNet" aria-live="polite"></strong><small>全桌 ›</small></button>
+<span id="counter"></span>
+</div>
 <section class="rail">
 <div class="felt">
 <div class="ornament">✦</div>
@@ -55,11 +59,18 @@
 </section>
 <section id="people" hidden>
 <div class="peopleHead"><h2>牌桌紀錄</h2><span id="sum"></span></div>
-<table><thead><tr><th>玩家</th><th>本局下注</th><th>本局輸贏</th><th>本桌累計</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>玩家</th><th>本局下注</th><th>本局輸贏</th><th>本桌總輸贏</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="more"></div>
 </section>
 <footer><span id="identity"></span><button id="exit" hidden>結束牌桌</button><button id="logout" hidden>離開</button></footer>
 </main>
 <div id="toast" role="status" hidden></div>
+<dialog id="totals" aria-labelledby="totalsTitle"><div class="modalBox">
+<h2 id="totalsTitle">本桌總輸贏</h2>
+<p id="through"></p>
+<table><thead><tr><th>玩家</th><th>本局輸贏</th><th>本桌總輸贏</th></tr></thead><tbody id="netRows"></tbody></table>
+<p>每局全部開牌後更新，重新開桌從 $0 算起。</p>
+<form method="dialog"><button class="gold">回到牌桌</button></form>
+</div></dialog>
 <dialog id="modal"><div class="modalBox"><button id="hide" aria-label="關閉">×</button><h2 id="heading"></h2><div id="body"></div><button class="gold" id="confirm">知道了</button></div></dialog>
 </body></html>

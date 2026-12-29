@@ -60,6 +60,7 @@ main{padding:0 10px calc(28px + env(safe-area-inset-bottom))}.sign{height:81px;w
 .seated #oval{width:100%;height:clamp(394px,min(53vw,56svh),590px);display:block}
 .seated.packed #oval{min-height:506px}
 .seated.crowd #oval{min-height:650px}
+@media(max-width:660px){.seated.crowd #oval{min-height:775px}}
 .seated #verdict{margin:6px 0 0;color:#ffebbd;text-shadow:0 1px 6px #100715;overflow-wrap:anywhere}
 .seated .console{margin-top:4px;text-align:center}
 .seated #stakes{padding:9px 0 16px}
@@ -94,6 +95,28 @@ main{padding:0 10px calc(28px + env(safe-area-inset-bottom))}.sign{height:81px;w
 }
 
 .surface{position:relative}
+#tally{display:flex;align-items:center;gap:9px;border:1px solid #c69b59;border-radius:20px;background:linear-gradient(#3c2131,#1d1021);padding:4px 13px;color:#ffdc97;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#tally strong{font-size:17px;line-height:1.25}
+#tally small{border-left:1px solid #dbc47a5c;padding-left:8px;font-size:12px}
+#totals p{color:#d6bfaf;font-size:13px;margin:10px 0}
+#totals .modalBox{padding:20px}
+#totals td:last-child,#people td:last-child{font-weight:800}
+#totals tr.mine{background:#ffd17312}
+#totals tr.mine td:first-child{color:var(--gold)}
+#totals .gold{margin:5px 0}
+#people,#totals .modalBox{overflow-x:auto}
+#people th,#totals th{white-space:nowrap}
+@media(max-width:620px){
+ .seated.hasTotals .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 6px}
+ #tally{grid-area:1/2/3/3;display:grid;grid-template-columns:auto auto;gap:0 6px;padding:2px 9px;font-size:11px;border-radius:12px}
+ #tally strong{grid-area:2/1;font-size:15px}
+ #tally small{grid-area:1/2/3/3;padding-left:6px}
+ #counter{font-variant-numeric:tabular-nums}
+}
+@media(orientation:landscape) and (max-height:550px){
+ #tally{font-size:11px;padding:1px 10px}
+ #tally strong{font-size:14px}
+}
 #rack{display:flex;position:absolute;transform:translate(-50%,-47%);gap:4px;height:70px;align-items:stretch;z-index:1}
 #rack button{height:100%;aspect-ratio:104/154;position:relative;border-radius:9%;box-shadow:0 4px 8px #2e060e77;transition:transform .16s}
 #rack img{height:100%;display:block;pointer-events:none}

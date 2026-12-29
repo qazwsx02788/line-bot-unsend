@@ -69,6 +69,9 @@ async function api(op,extra={}){
  }finally{clearTimeout(t)}
 }
 function stop(msg){
+ $("tally").hidden=true;
+ if($("totals").open)$("totals").close();
+ $("netRows").replaceChildren();$("myNet").textContent="";
  clearInterval(timer);clearInterval(countdown);$("rack").hidden=true;$("rack").replaceChildren();clearTimeout(nextTimer);cancelAnimationFrame(animationId);Oval.update(null);
  $("hall").classList.toggle("seated",false);state=null;token="";$("verdict").textContent=msg;$("room").textContent="未連線";
  for(const k of ["people","stakes","exit","logout","secondary","count"])$(k).hidden=true;
@@ -235,6 +238,36 @@ function stage(s,dice){
  };
  return tick()
 }
+function amountColor(v){return v>0?"up":v<0?"downScore":""}
+$("tally").onclick=()=>$("totals").showModal();
+function totals(s,playing){
+ const available=!!s.banker;
+ $("hall").classList.toggle("hasTotals",available);
+ $("tally").hidden=!available;
+ if(!available&&$("totals").open)$("totals").close();
+ const revealing=s.finished&&playing;
+ const me=s.seats.find(p=>p.me);
+ const net=me?Oval.runningTotal(me,revealing):0;
+ $("myNet").textContent=signed(net);
+ $("myNet").className=amountColor(net);
+ const rounds=s.number-(s.finished&&!revealing?0:1);
+ $("through").textContent=(rounds?"已結算 "+rounds+" 局":"尚未結算")+"　·　"+(s.practice?"試玩金額":"單位為元");
+ $("netRows").replaceChildren();$("rows").replaceChildren();
+ for(const p of s.seats){
+  const value=Oval.runningTotal(p,revealing);
+  const name=p.name+(p.host?" · 莊":"")+(p.me&&!s.practice?" (你)":"");
+  const delta=revealing?null:p.delta;
+  const cells=[[name,0],[delta==null?"—":signed(delta),delta],[signed(value),value]];
+  for(const id of ["rows","netRows"]){
+   const tr=node("tr",p.me?"mine":"");
+   cells.forEach(([txt,v],i)=>{
+    if(i===1&&id==="rows")tr.append(node("td","",p.bet?cash(p.bet[1]):"—"));
+    tr.append(node("td",amountColor(v),txt))
+   });
+   $(id).append(tr)
+  }
+ }
+}
 function render(){
  const s=state;if(!s)return;
  if(s.mode)mode=s.mode;
@@ -288,14 +321,8 @@ function render(){
  if(s.practice&&!dice)$("note").textContent+="　電腦陪玩，試玩不記帳。";
  $("people").hidden=dice||!s.seats.length;
  $("sum").textContent=s.bets+" 人下注　共 "+cash(s.stake);
- $("rows").replaceChildren();$("more").replaceChildren();
- for(const p of s.seats){
-  const tr=node("tr");
-  for(const [txt,v] of [[p.name+(p.host?" · 莊":"")+(p.me&&!s.practice?" (你)":""),0],[p.bet?cash(p.bet[1]):"—",0],[playing||p.delta==null?"—":signed(p.delta),playing?0:p.delta],[playing?"—":signed(p.net),playing?0:p.net]]){
-   tr.append(node("td",v>0?"up":v<0?"downScore":"",txt))
-  }
-  $("rows").append(tr)
- }
+ totals(s,playing);
+ $("more").replaceChildren();
  if(!playing)for(const h of s.hands)$("more").append(node("span","",h.title+"　"+h.cards.map(faceName).join(" ")+"　"+h.score))
 }
 $("logout").onclick=()=>modal("離開牌桌","離開畫面不會取消已下的注或替你下莊。要重新進入，請再向機器人領票。","離開",()=>{save(liveKey,"");location.replace("/club?demo=1")});
