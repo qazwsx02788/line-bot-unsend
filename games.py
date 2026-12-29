@@ -4,7 +4,7 @@ import secrets
 import time
 
 import ledger
-from views import JADE, RED, audio, box, dice, hand, label, mentions, panel, text
+from views import JADE, RED, box, dice, hand, label, mentions, panel, text, trial
 
 TOTAL = {"推": 40, "牛": 52}
 HAND_SIZE = {"推": 2, "牛": 5}
@@ -310,32 +310,26 @@ def tick(r, now):
     return []
 
 
-def sounds(r, name):
-    return [audio(name)] if r["sound"] else []
-
-
 def run(r, u, cmd, arg, admin=False, now=None):
     now = time.time() if now is None else now
     g = r["game"]
     if cmd == "骰子":
-        return [dice(secrets.randbelow(6) + 1, r["sound"]), *sounds(r, "dice")]
+        return [dice(secrets.randbelow(6) + 1, r["sound"])]
     if cmd == "牌數":
         return [inventory(r)]
-    if cmd == "推筒子" and not g:
-        trial = new("推", u, r)
-        cards = draw(trial, 4)
-        save_deck(r, trial)
+    if cmd == "試牌" and g:
+        return [text("目前有牌局，請等下莊後再試牌。")]
+    if cmd in ("推筒子", "試牌") and not g:
+        deck_state = new("推", u, r)
+        cards = draw(deck_state, 4)
+        save_deck(r, deck_state)
         return [
-            hand(cards[:2], "推", score("推", cards[:2])[1], "甲方"),
-            hand(
-                cards[2:4],
-                "推",
-                score("推", cards[2:4])[1],
-                "乙方",
-                stats=meter(trial, report=True),
+            trial(
+                cards,
+                [score("推", cards[:2])[1], score("推", cards[2:])[1]],
+                stats=meter(deck_state, report=True),
                 sound=r["sound"],
             ),
-            *sounds(r, "tile"),
         ]
     if r["kind"] == "user":
         return [
@@ -449,9 +443,4 @@ def run(r, u, cmd, arg, admin=False, now=None):
     ]
     if done:
         reply.append(settle(r))
-    elif u == owner:
-        reply.append(
-            text("莊家已翻牌。玩家請在 20 秒內按「我也開牌」，逾時按原押點數判輸。")
-        )
-    reply.extend(sounds(r, "tile" if g["mode"] == "推" else "deal"))
     return reply

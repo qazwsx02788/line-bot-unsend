@@ -23,6 +23,7 @@ ALIASES = {
     "骰子": "骰子 擲骰子 摇骰子 骰",
     "搶莊": "搶莊 抢庄 開桌 开桌",
     "推筒子": "推筒子",
+    "試牌": "試牌 试牌",
     "推": "推",
     "妞妞": "妞妞 牛牛",
     "押": "下注 押 下註",
@@ -327,9 +328,9 @@ def route(db, c, now=None):
     if cmd in SETTING_SWITCHES:
         r[SETTING_SWITCHES[cmd]] = cmd.endswith("開")
         if cmd == "音效開":
-            return [text("已開啟點播音效。點下方 ▶ 試聽。"), *games.sounds(r, "deal")]
+            return [text("音效已開啟。接下來的翻牌和擲骰動畫都會內建音效。")]
         if cmd == "音效關":
-            return [text("已關閉點播音效。")]
+            return [text("音效已關閉。接下來的遊戲動畫會靜音播放。")]
         return [text("已開啟泰文自動翻譯。" if r["thai"] else "已關閉泰文自動翻譯。")]
     if cmd in ("新增管理員", "移除管理員", "黑名單", "解黑"):
         return modify_access(db, c)

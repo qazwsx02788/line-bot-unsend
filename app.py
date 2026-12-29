@@ -13,10 +13,19 @@ from pathlib import Path
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Flask, Response, abort, jsonify, request, send_from_directory
+from flask import (
+    Flask,
+    Response,
+    abort,
+    jsonify,
+    request,
+    send_file,
+    send_from_directory,
+)
 from PIL import Image, ImageOps
 from redis.exceptions import RedisError
 
+import animation
 import commands
 import games
 from queries import lookup
@@ -26,7 +35,7 @@ from views import text
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 store = Store()
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 LINE = "https://api.line.me/v2/bot"
 
 
@@ -252,6 +261,22 @@ def guide():
     )
 
 
+@app.get("/play/<token>/<name>.<ext>")
+def play(token, name, ext):
+    code = name.removesuffix("-quiet")
+    sound = code == name
+    if ext not in ("mp4", "jpg") or not animation.allowed(token, code, sound):
+        abort(404)
+    data = animation.render(code, sound, ext)
+    return send_file(
+        io.BytesIO(data),
+        mimetype="video/mp4" if ext == "mp4" else "image/jpeg",
+        conditional=True,
+        max_age=604800,
+        etag=hashlib.sha256(data).hexdigest(),
+    )
+
+
 @app.get("/media/<key>.jpg")
 def media(key):
     v = store.read()["media"].get(key)
@@ -344,13 +369,17 @@ def active(db):
 def verify_line():
     """Validate fixtures with LINE. Never send messages or test against live user IDs."""
     from store import room
-    from views import BASE, audio, dice, hand, mentions, menu, settings
+    from views import BASE, dice, hand, mentions, menu, settings
 
     r = room()
     r["game"] = games.new("推", "fixture")
     items = [
-        [menu(), settings(r), games.board(r), dice(5, True), audio("dice")],
-        [menu(show_settings=True), games.inventory(r)],
+        [menu(), settings(r), games.board(r), dice(5, True), dice(2, False)],
+        [
+            menu(show_settings=True),
+            games.inventory(r),
+            *games.run(room(), "fixture", "試牌", ""),
+        ],
         [
             hand(
                 [1, 0.5],
@@ -369,10 +398,9 @@ def verify_line():
                 "範例",
                 False,
                 "example.1",
+                sound=True,
             ),
             *mentions([("U" + "0" * 32, "測試")]),
-            audio("tile"),
-            audio("deal"),
         ],
     ]
     checks = {}

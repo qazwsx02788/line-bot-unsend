@@ -8,6 +8,7 @@ import fakeredis
 import pytest
 from cryptography.fernet import Fernet
 
+import animation
 import app as bot
 import commands
 import games
@@ -287,12 +288,17 @@ def test_rounds(chat, start, play):
 
 def test_old_commands_and_timer(chat):
     chat("開通")
-    assert [item["type"] for item in chat("!推筒子")] == ["flex", "flex", "audio"]
+    demo = chat("!推筒子")
+    assert [item["type"] for item in demo] == ["flex"]
+    assert demo[0]["contents"]["hero"]["type"] == "video"
+    again = demo[0]["contents"]["footer"]["contents"][0]["contents"][0]["action"]
     chat("音效開")
     out = chat("!骰子")
-    assert out[1]["type"] == "audio"
-    assert chat.client.get("/static/sfx/dice.mp3").status_code == 200
+    assert len(out) == 1 and out[0]["contents"]["hero"]["type"] == "video"
     chat("玩推")
+    before = chat.state()
+    assert "等下莊" in dump(tap(chat, again))
+    assert before == chat.state()
     for n in ["!洗牌", "!洗乾淨"]:
         assert "已重新洗牌" in dump(chat(n))
     chat("押100", B)
@@ -316,10 +322,10 @@ def test_score():
 
 
 @pytest.mark.parametrize(
-    ("mode", "game", "count", "clip"),
-    [("推", "玩推", 2, "tile"), ("牛", "玩牛", 5, "deal")],
+    ("mode", "game", "count"),
+    [("推", "玩推", 2), ("牛", "玩牛", 5)],
 )
-def test_deal_before_reveal_and_resume(chat, mode, game, count, clip):
+def test_deal_before_reveal_and_resume(chat, mode, game, count):
     chat("開通")
     chat(game)
     chat("押100", B)
@@ -327,14 +333,16 @@ def test_deal_before_reveal_and_resume(chat, mode, game, count, clip):
     first = chat("開牌")
     left = games.TOTAL[mode] - 3 * count
     assert f"剩 {left} 張" in dump(first)
-    assert (
-        first[-1]["type"] == "audio"
-        and clip + ".mp3" in first[-1]["originalContentUrl"]
-    )
+    assert len(first) == 1 and "20 秒" in dump(first)
+    assert first[0]["contents"]["hero"]["type"] == "video"
     pending = chat.state()["game"]["hands"]
     assert len(pending) == 2 and len(pending[B]) == count
     emitted = chat("開牌", C)
     assert games.score(mode, pending[C])[1] in emitted[0]["altText"]
+    assert emitted[0]["contents"]["hero"]["url"].endswith(
+        animation.encode_faces(pending[C], mode) + ".mp4"
+    )
+    assert all(x["type"] == "flex" for x in emitted)
     assert chat.state()["game"]["hands"] == {B: pending[B]}
     assert "翻過" in dump(chat("開牌", C))
     assert "逾時" in dump(chat("收牌"))
@@ -367,12 +375,33 @@ def test_sound_is_a_one_time_upgrade(chat):
         old.pop("sound_version", None)
 
     bot.store.mutate(previous)
-    assert chat("骰子")[-1]["type"] == "audio"
+    assert "-quiet" not in chat("骰子")[0]["contents"]["hero"]["url"]
     chat("音效關")
-    assert len(chat("骰子")) == 1
+    assert chat("骰子")[0]["contents"]["hero"]["url"].endswith("-quiet.mp4")
+    assert chat("試牌")[0]["contents"]["hero"]["url"].endswith("-quiet.mp4")
     assert "限擁有者" in dump(chat("音效開", B))
     assert not chat.state()["sound"]
-    assert chat("音效開")[-1]["type"] == "audio"
+    assert [x["type"] for x in chat("音效開")] == ["text"]
+    assert "-quiet" not in chat("試牌")[0]["contents"]["hero"]["url"]
+
+
+def test_replay_does_not_trigger_an_action_or_change_state(chat):
+    chat("開通")
+    chat("玩牛")
+    chat("押100", B)
+    chat("開牌")
+    reply = chat("開牌", B)
+    assert [item["type"] for item in reply] == ["flex", "flex"]
+    hero = reply[0]["contents"]["hero"]
+    assert "action" not in hero
+    chat("下莊")
+    state = chat.state()
+    path = hero["url"].removeprefix(views.BASE)
+    res = chat.client.get(path)
+    assert res.status_code == 200
+    repeated = chat.client.get(path)
+    assert repeated.data == res.data
+    assert chat.state() == state
 
 
 def test_net_and_repayments_by_room(chat):

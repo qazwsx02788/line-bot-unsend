@@ -3,6 +3,8 @@
 import os
 from urllib.parse import quote
 
+import animation
+
 BASE = os.getenv(
     "PUBLIC_URL",
     os.getenv("RENDER_EXTERNAL_URL", "https://line-bot-unsend.onrender.com"),
@@ -63,7 +65,9 @@ def button(title, cmd, tag="", primary=False):
     )
 
 
-def panel(kicker, title, content, buttons=(), tag="", accent=GOLD, alt=None):
+def panel(
+    kicker, title, content, buttons=(), tag="", accent=GOLD, alt=None, *, video=None
+):
     lines = [label(x) if isinstance(x, str) else x for x in content]
     head = box(
         "vertical",
@@ -74,10 +78,29 @@ def panel(kicker, title, content, buttons=(), tag="", accent=GOLD, alt=None):
         backgroundColor=INK,
         paddingAll="18px",
     )
-    body = box(
-        "vertical", lines, backgroundColor=IVORY, paddingAll="18px", spacing="md"
-    )
-    bubble = {"type": "bubble", "header": head, "body": body}
+    bubble = {"type": "bubble", "header": head}
+    if lines:
+        bubble["body"] = box(
+            "vertical", lines, backgroundColor=IVORY, paddingAll="18px", spacing="md"
+        )
+    if video:
+        movie, preview = video
+        bubble.update(
+            size="mega",
+            hero={
+                "type": "video",
+                "url": BASE + movie,
+                "previewUrl": BASE + preview,
+                "aspectRatio": "20:9",
+                "altContent": {
+                    "type": "image",
+                    "url": BASE + preview,
+                    "size": "full",
+                    "aspectMode": "cover",
+                    "aspectRatio": "20:9",
+                },
+            },
+        )
     if buttons:
         rows = []
         for i in range(0, len(buttons), 2):
@@ -133,9 +156,9 @@ def settings(r):
         "聚樂所    /    擁有者專用設定",
         "這個聊天室",
         [
-            "遊戲音效已開啟。請點翻牌或擲骰結果下方的 ▶ 播放。"
+            "動畫內建音效。是否自動播放及出聲由 LINE 和手機設定決定。"
             if r["sound"]
-            else "遊戲音效已關閉。開啟後會收到一段試聽音訊。",
+            else "遊戲動畫已靜音。開啟後，新動畫會包含音效。",
             "只偵測含泰文字母的訊息。翻譯會將該段文字交由翻譯服務處理。",
             "收回內容預設不暫存。只有自己能同意或取消暫存自己的訊息。",
         ],
@@ -154,105 +177,35 @@ def settings(r):
     )
 
 
-def audio(name):
-    return {
-        "type": "audio",
-        "originalContentUrl": BASE + "/static/sfx/" + name + ".mp3?v=21",
-        "duration": {"dice": 2380, "tile": 1330, "deal": 1720}[name],
-    }
-
-
-def pip(n):
-    on = {
-        1: {4},
-        2: {0, 8},
-        3: {0, 4, 8},
-        4: {0, 2, 6, 8},
-        5: {0, 2, 4, 6, 8},
-        6: {0, 2, 3, 5, 6, 8},
-    }[n]
-    rows = []
-    for i in range(3):
-        dots = [
-            box(
-                "vertical",
-                [],
-                width="15px",
-                height="15px",
-                cornerRadius="8px",
-                backgroundColor=(RED if n in (1, 4) else INK)
-                if i * 3 + j in on
-                else "#FFFFFF",
-            )
-            for j in range(3)
-        ]
-        rows.append(box("horizontal", dots, justifyContent="space-between"))
-    return box(
-        "vertical",
-        rows,
-        width="96px",
-        height="96px",
-        paddingAll="14px",
-        cornerRadius="16px",
-        backgroundColor="#FFFFFF",
-        borderWidth="2px",
-        borderColor="#D8CFBD",
-        justifyContent="space-between",
-    )
-
-
-def play_hint():
-    return label("點下方音訊的 ▶ 播放音效", "xs", JADE, align="center")
-
-
 def dice(n, sound=False):
-    body = [box("horizontal", [pip(n)], justifyContent="center")]
-    if sound:
-        body.append(play_hint())
+    stem = f"/static/roll/{n}"
     return panel(
         "小遊戲    /    擲骰子",
         f"你擲出了 {n} 點",
-        body,
+        [],
         [("再擲一次", "骰子"), ("回選單", "選單")],
+        video=(stem + (".mp4" if sound else "-quiet.mp4"), stem + ".jpg"),
     )
 
 
+def face_line(cards, mode):
+    if mode == "推":
+        return "　".join("白板" if n == 0.5 else f"{n}筒" for n in cards)
+    return "  ".join(s + animation.RANKS[n - 1].replace("T", "10") for n, s in cards)
+
+
 def hand(tiles, mode, desc, who, banker=False, tag="", *, stats=None, sound=False):
-    faces = []
-    for tile in tiles:
-        if mode == "推":
-            top, bot = (str(tile), "筒") if tile != 0.5 else ("白", "板")
-            color = RED if tile in [1, 5, 9] else JADE
-        else:
-            n, s = tile
-            top, bot = {1: "A", 11: "J", 12: "Q", 13: "K"}.get(n, str(n)), s
-            color = RED if s in "♥♦" else INK
-        faces.append(
-            box(
-                "vertical",
-                [
-                    label(top, "xl", color, True, align="center"),
-                    label(bot, "lg", color, True, align="center"),
-                ],
-                backgroundColor="#FFFFFF",
-                borderWidth="1px",
-                borderColor="#DDD6C4",
-                cornerRadius="9px",
-                paddingTop="10px",
-                paddingBottom="10px",
-                flex=1,
-            )
-        )
     role = "莊家" if banker else "閒家"
     title = ("推筒子" if mode == "推" else "妞妞") + "    /    " + role
+    faces = face_line(tiles, mode)
     body = [
-        box("horizontal", faces, spacing="xs"),
+        label(faces, "md", INK, True, align="center"),
         label(desc, "xl", JADE, True, align="center"),
     ]
     if stats:
         body.append(stats)
-    if sound:
-        body.append(play_hint())
+    if banker and tag:
+        body.append(label("請在 20 秒內按「我也開牌」。逾時按原押點數判輸。", "xs"))
     return panel(
         title,
         who,
@@ -260,7 +213,32 @@ def hand(tiles, mode, desc, who, banker=False, tag="", *, stats=None, sound=Fals
         [("我也開牌", "開牌"), ("看牌桌", "牌桌")] if tag else [("回選單", "選單")],
         tag,
         GOLD if banker else "#99E5D5",
-        f"{who}｜{desc}",
+        f"{who}｜{desc}｜{faces}",
+        video=animation.links(tiles, mode, sound),
+    )
+
+
+def trial(cards, scores, stats, sound):
+    rows = []
+    for i, player in enumerate(("甲方", "乙方")):
+        faces = face_line(cards[i * 2 : i * 2 + 2], "推")
+        rows.append(
+            box(
+                "horizontal",
+                [
+                    label(player, "sm", JADE, True, flex=2),
+                    label(faces, "sm", INK, True, flex=5, align="center"),
+                    label(scores[i], "sm", JADE, True, flex=3, align="end"),
+                ],
+            )
+        )
+    return panel(
+        "推筒子    /    單次試牌",
+        "左邊甲方，右邊乙方",
+        rows + [stats],
+        [("再試一次", "試牌"), ("回選單", "選單")],
+        alt=f"推筒子｜甲方 {scores[0]} · 乙方 {scores[1]}",
+        video=animation.links(cards, "推", sound),
     )
 
 
