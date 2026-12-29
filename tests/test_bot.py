@@ -142,6 +142,8 @@ def test_settings_require_owner(chat, gid, user):
 def test_owner_controls_from_menu(chat, monkeypatch):
     chat("開通")
     chat("新增管理員 " + B)
+    assert chat.state()["sound"]
+    chat("音效關")
     shared = chat("選單")[0]["contents"]["footer"]["contents"][0]["contents"][1][
         "action"
     ]
@@ -211,8 +213,9 @@ def test_ledger(chat):
     chat("開通")
     chat("!記 甲 欠 乙 100", mid="abc")
     chat("!記 甲 欠 乙 100", mid="abc")
-    assert "尚欠 60" in dump(chat("還 @甲 @乙 40"))
-    assert "還給 乙 40" in dump(chat("查帳"))
+    assert "甲 尚欠 乙 60" in dump(chat("還 @甲 @乙 40"))
+    assert "還給 乙 40" in dump(chat("明細"))
+    assert "還給 乙 40" not in dump(chat("查帳"))
     assert "未扣款" in dump(chat("還 甲 乙 90"))
     assert "正整數" in dump(chat("記 甲欠乙100"))
     assert "60" in dump(chat("查帳"))
@@ -284,7 +287,7 @@ def test_rounds(chat, start, play):
 
 def test_old_commands_and_timer(chat):
     chat("開通")
-    assert len(chat("!推筒子")) == 2
+    assert [item["type"] for item in chat("!推筒子")] == ["flex", "flex", "audio"]
     chat("音效開")
     out = chat("!骰子")
     assert out[1]["type"] == "audio"
@@ -310,6 +313,111 @@ def test_score():
     assert games.score("推", [3, 7])[0] == 0
     assert games.score("牛", [[v, "♠"] for v in (10, 11, 12, 3, 7)])[2] == 3
     assert games.score("牛", [[v, "♠"] for v in (10, 11, 12, 3, 6)])[2] == 2
+
+
+@pytest.mark.parametrize(
+    ("mode", "game", "count", "clip"),
+    [("推", "玩推", 2, "tile"), ("牛", "玩牛", 5, "deal")],
+)
+def test_deal_before_reveal_and_resume(chat, mode, game, count, clip):
+    chat("開通")
+    chat(game)
+    chat("押100", B)
+    chat("押100", C)
+    first = chat("開牌")
+    left = games.TOTAL[mode] - 3 * count
+    assert f"剩 {left} 張" in dump(first)
+    assert (
+        first[-1]["type"] == "audio"
+        and clip + ".mp3" in first[-1]["originalContentUrl"]
+    )
+    pending = chat.state()["game"]["hands"]
+    assert len(pending) == 2 and len(pending[B]) == count
+    emitted = chat("開牌", C)
+    assert games.score(mode, pending[C])[1] in emitted[0]["altText"]
+    assert chat.state()["game"]["hands"] == {B: pending[B]}
+    assert "翻過" in dump(chat("開牌", C))
+    assert "逾時" in dump(chat("收牌"))
+    assert "hands" not in chat.state()["game"]
+    assert f"剩 {left} 張" in dump(chat("牌數"))
+    pack = chat.state()["game"]["cards"]
+    chat("洗牌")
+    assert sorted(chat.state()["game"]["cards"]) == sorted(pack)
+    chat("下莊")
+    assert f"剩 {left} 張" in dump(chat(game, B))
+    assert sorted(chat.state()["game"]["cards"]) == sorted(pack)
+
+
+def test_trial_keeps_a_real_pack(chat):
+    chat("開通")
+    for i in range(1, 11):
+        out = chat("推筒子")
+        assert f"已發 {i * 4} · 剩 {40 - i * 4} 張" in dump(out)
+    assert "第 2 副" in dump(chat("推筒子"))
+    assert "剩 36 張" in dump(chat("玩推"))
+    assert "剩 36 張" in dump(chat("牌數"))
+
+
+def test_sound_is_a_one_time_upgrade(chat):
+    chat("開通")
+
+    def previous(db):
+        old = db["groups"][G]
+        old["sound"] = False
+        old.pop("sound_version", None)
+
+    bot.store.mutate(previous)
+    assert chat("骰子")[-1]["type"] == "audio"
+    chat("音效關")
+    assert len(chat("骰子")) == 1
+    assert "限擁有者" in dump(chat("音效開", B))
+    assert not chat.state()["sound"]
+    assert chat("音效開")[-1]["type"] == "audio"
+
+
+def test_net_and_repayments_by_room(chat):
+    chat("開通")
+    chat("記 A 欠 B 100")
+    assert "雙方已結清" in dump(chat("記 B A 100"))
+    assert "已結清" in chat("查帳")[0]["altText"]
+    chat("記 A B 100")
+    assert "B 尚欠 A 100" in dump(chat("記 B A 200"))
+    assert "還款方向相反" in dump(chat("還 A B 50"))
+    assert "未扣款" in dump(chat("還 B A 101"))
+    assert "B 尚欠 A 60" in dump(chat("還 B A 40"))
+    assert len(chat.state()["ledger"]) == 5
+    other = "other-room"
+    chat("開通", gid=other)
+    chat("記 A B 60", gid=other)
+    assert "B 欠 A　60" in dump(chat("查帳"))
+    assert "A 欠 B　60" in dump(chat("查帳", gid=other))
+    assert "雙方已結清" in dump(chat("還 B A 60"))
+
+
+def test_games_and_manual_names_share_balances():
+    r = room()
+    ledger.record(r, False, "乙 甲 100", {})
+    r["names"] = {A: "甲", B: "乙"}
+    r["game"] = games.new("推", A)
+    r["game"]["net"][B] = 200
+    assert "莊家尚欠你 100" in dump(games.finish(r))
+    assert dict(ledger.balances(r)) == {(A, B): 100}
+    r["game"] = games.new("牛", B)
+    r["game"]["net"][A] = 100
+    assert "雙方已結清" in dump(games.finish(r))
+    assert not ledger.balances(r)
+    assert len(r["ledger"]) == 3
+
+
+def test_history_pages(chat):
+    chat("開通")
+    for i in range(7):
+        chat(f"記 甲 乙 10 收據{i}")
+    msg = chat("查帳")
+    assert "甲 欠 乙　70" in dump(msg) and "收據" not in dump(msg)
+    recent = chat("明細")
+    assert "收據6" in dump(recent) and "收據0" not in dump(recent)
+    assert "收據0" in dump(chat("明細 2"))
 
 
 def test_control_and_backup(chat):

@@ -12,10 +12,36 @@ def add(r, a, b, value, note):
 
 
 def balances(r):
-    amounts = defaultdict(int)
+    """Net only the same two people in this room, never rewrite the journal."""
+    by_name = defaultdict(list)
+    for uid, name in r["names"].items():
+        if not uid.startswith("name:"):
+            by_name["name:" + name].append(uid)
+    aliases = {k: ids[0] for k, ids in by_name.items() if len(ids) == 1}
+    net = defaultdict(int)
     for a, b, value, *_ in r["ledger"]:
-        amounts[a, b] += value
+        a, b = aliases.get(a, a), aliases.get(b, b)
+        if a == b:
+            continue
+        if a < b:
+            net[a, b] += value
+        else:
+            net[b, a] -= value
+    amounts = defaultdict(int)
+    for (a, b), v in net.items():
+        if v > 0:
+            amounts[a, b] = v
+        elif v < 0:
+            amounts[b, a] = -v
     return amounts
+
+
+def pair_summary(r, amounts, a, b):
+    if amounts.get((a, b), 0) > 0:
+        return f"{display(r, a)} 尚欠 {display(r, b)} {amounts[a, b]:,}"
+    if amounts.get((b, a), 0) > 0:
+        return f"{display(r, b)} 尚欠 {display(r, a)} {amounts[b, a]:,}"
+    return "雙方已結清（尚欠 0）"
 
 
 def display(r, u):
@@ -39,10 +65,9 @@ def identity(r, name, mentions):
                         row[ix] = uid
         r["names"][uid] = name
         return uid
-    ids = [u for u in found if any(u in row[:2] for row in r["ledger"])]
-    if len(ids) > 1 or len(found) > 1 and not ids:
+    if len(found) > 1:
         raise ValueError("群裡有人同名，請用 LINE 的 @ 標記指定對象。")
-    return (ids or found or [alias])[0]
+    return (found or [alias])[0]
 
 
 def record(r, repay, body, mentions):
@@ -68,8 +93,11 @@ def record(r, repay, body, mentions):
         return text("兩個人不能相同，請重新輸入。")
     val = int(parts[2])
     if repay:
-        due = balances(r)[a, b]
+        current = balances(r)
+        due = current[a, b]
         if due <= 0:
+            if current[b, a] > 0:
+                return text("還款方向相反，未扣款。\n" + pair_summary(r, current, a, b))
             return text(
                 "這兩個人之間查不到這筆欠款。請確認名字與還款方向，或用 @ 標記。"
             )
@@ -83,7 +111,7 @@ def record(r, repay, body, mentions):
         " ".join(parts[3:]) or ("還款" if repay else "記帳"),
     )
     return text(
-        f"已{'還款' if repay else '記帳'}｜{display(r, a)} {'還給' if repay else '欠'} {display(r, b)} {val:,}\n尚欠 {balances(r)[a, b]:,}"
+        f"已{'還款' if repay else '記帳'}｜{display(r, a)} {'還給' if repay else '欠'} {display(r, b)} {val:,}\n抵銷後｜{pair_summary(r, balances(r), a, b)}"
     )
 
 
@@ -97,22 +125,46 @@ def show(r, page=1):
     page = min(max(1, page), pages)
     due = rows[(page - 1) * 8 : page * 8]
     items = [label(v, "sm", JADE, True) for v in due] or ["目前沒有未清款項。"]
-    if r["ledger"]:
-        items.append(label("最近 5 筆", "xs", JADE, True))
-        for a, b, v, note, ts in reversed(r["ledger"][-5:]):
-            day = datetime.fromtimestamp(ts, TZ).strftime("%m/%d")
-            items.append(
-                label(
-                    f"{day}  {display(r, a)} {'欠' if v > 0 else '還給'} {display(r, b)} {abs(v):,} · {note}",
-                    "xs",
-                )
-            )
-    actions = [("記帳教學", "記帳教學"), ("回選單", "選單")]
+    if r.get("game") and r["game"]["net"]:
+        items.append(label("進行中的牌桌會在下莊後入帳。", "xs"))
+    actions = [("看明細", "明細"), ("記帳教學", "記帳教學"), ("回選單", "選單")]
     if pages > 1:
         actions.insert(0, ("下一頁", f"查帳 {page % pages + 1}"))
     return panel(
-        f"公帳    /    {page}・{pages}",
+        f"同群公帳 · 雙向抵銷後    /    {page}・{pages}",
         f"{len(rows)} 筆未清款項" if rows else "帳目已結清",
         items,
         actions,
+    )
+
+
+def history(r, page=1):
+    journal = r["ledger"]
+    pages = max(1, (len(journal) + 5) // 6)
+    page = min(max(1, page), pages)
+    end = len(journal) - (page - 1) * 6
+    items = []
+    for a, b, v, note, ts in reversed(journal[max(0, end - 6) : end]):
+        day = datetime.fromtimestamp(ts, TZ).strftime("%m/%d %H:%M")
+        items.extend(
+            [
+                label(
+                    f"{display(r, a)} {'欠' if v > 0 else '還給'} {display(r, b)} {abs(v):,}",
+                    "sm",
+                    JADE,
+                    True,
+                ),
+                label(f"{day} · {note}", "xs"),
+            ]
+        )
+    buttons = [("查剩餘欠款", "查帳")]
+    if page < pages:
+        buttons.append(("更早的紀錄", f"明細 {page + 1}"))
+    if page > 1:
+        buttons.append(("較新的紀錄", f"明細 {page - 1}"))
+    return panel(
+        f"公帳明細    /    {page}・{pages}",
+        "抵銷前的原始紀錄",
+        items or ["目前沒有紀錄。"],
+        buttons,
     )

@@ -118,7 +118,7 @@ def menu(*, show_settings=False):
     actions = [("目前牌局", "牌桌")]
     if show_settings:
         actions.append(("設定", "設定"))
-    actions.append(("打開圖解手冊", BASE + "/guide"))
+    actions.extend([("牌數統計", "牌數"), ("圖解手冊", BASE + "/guide")])
     return panel(
         "聚樂所    /    CLUBHOUSE",
         "今天想玩什麼？",
@@ -133,7 +133,9 @@ def settings(r):
         "聚樂所    /    擁有者專用設定",
         "這個聊天室",
         [
-            "音效開啟後，開牌或擲骰會附一則可以點播的短音訊。",
+            "遊戲音效已開啟。請點翻牌或擲骰結果下方的 ▶ 播放。"
+            if r["sound"]
+            else "遊戲音效已關閉。開啟後會收到一段試聽音訊。",
             "只偵測含泰文字母的訊息。翻譯會將該段文字交由翻譯服務處理。",
             "收回內容預設不暫存。只有自己能同意或取消暫存自己的訊息。",
         ],
@@ -155,8 +157,8 @@ def settings(r):
 def audio(name):
     return {
         "type": "audio",
-        "originalContentUrl": BASE + "/static/sfx/" + name + ".mp3",
-        "duration": {"dice": 2380, "tile": 1210, "deal": 575}[name],
+        "originalContentUrl": BASE + "/static/sfx/" + name + ".mp3?v=21",
+        "duration": {"dice": 2380, "tile": 1330, "deal": 1720}[name],
     }
 
 
@@ -199,16 +201,23 @@ def pip(n):
     )
 
 
-def dice(n):
+def play_hint():
+    return label("點下方音訊的 ▶ 播放音效", "xs", JADE, align="center")
+
+
+def dice(n, sound=False):
+    body = [box("horizontal", [pip(n)], justifyContent="center")]
+    if sound:
+        body.append(play_hint())
     return panel(
         "小遊戲    /    擲骰子",
         f"你擲出了 {n} 點",
-        [box("horizontal", [pip(n)], justifyContent="center")],
+        body,
         [("再擲一次", "骰子"), ("回選單", "選單")],
     )
 
 
-def hand(tiles, mode, desc, who, banker=False, tag=""):
+def hand(tiles, mode, desc, who, banker=False, tag="", *, stats=None, sound=False):
     faces = []
     for tile in tiles:
         if mode == "推":
@@ -236,13 +245,18 @@ def hand(tiles, mode, desc, who, banker=False, tag=""):
         )
     role = "莊家" if banker else "閒家"
     title = ("推筒子" if mode == "推" else "妞妞") + "    /    " + role
+    body = [
+        box("horizontal", faces, spacing="xs"),
+        label(desc, "xl", JADE, True, align="center"),
+    ]
+    if stats:
+        body.append(stats)
+    if sound:
+        body.append(play_hint())
     return panel(
         title,
         who,
-        [
-            box("horizontal", faces, spacing="xs"),
-            label(desc, "xl", JADE, True, align="center"),
-        ],
+        body,
         [("我也開牌", "開牌"), ("看牌桌", "牌桌")] if tag else [("回選單", "選單")],
         tag,
         GOLD if banker else "#99E5D5",

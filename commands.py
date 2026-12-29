@@ -19,6 +19,7 @@ ALIASES = {
     "id": "id 我的id",
     "開通": "開通 开通 啟用",
     "牌桌": "牌桌 牌局 目前牌局 遊戲 游戏",
+    "牌數": "牌數 牌数 剩牌 剩幾張 剩几张 還有幾張 牌堆",
     "骰子": "骰子 擲骰子 摇骰子 骰",
     "搶莊": "搶莊 抢庄 開桌 开桌",
     "推筒子": "推筒子",
@@ -36,6 +37,7 @@ ALIASES = {
     "記": "記 记 記帳 记账",
     "還": "還 还 還款 还款",
     "查帳": "帳 账 查帳 查账 查帳本 帳本 账本",
+    "明細": "明細 明细 查明細 查明细",
     "一筆勾銷": "一筆勾銷 一笔勾销 清帳 清账",
     "記帳教學": "記帳教學",
     "天氣": "天氣 天气",
@@ -68,6 +70,7 @@ ARGS = {
     "記",
     "還",
     "查帳",
+    "明細",
     "天氣",
     "泰",
     "中",
@@ -309,9 +312,7 @@ def route(db, c, now=None):
     if cmd == "開通":
         r["active"] = True
         return [
-            text(
-                "已開通。自動泰翻中只處理含泰文的句子，只有機器人擁有者可調整設定。收回暫存預設關閉。"
-            ),
+            text("已開通。只有擁有者可調整音效和自動泰翻中。收回暫存預設關閉。"),
             menu(show_settings=is_owner(u)),
         ]
     if cmd == "停用":
@@ -325,13 +326,11 @@ def route(db, c, now=None):
         return [settings(r)]
     if cmd in SETTING_SWITCHES:
         r[SETTING_SWITCHES[cmd]] = cmd.endswith("開")
-        return [
-            text(
-                "已"
-                + ("開啟" if cmd.endswith("開") else "關閉")
-                + ("點播音效。" if cmd.startswith("音") else "泰文自動翻譯。")
-            )
-        ]
+        if cmd == "音效開":
+            return [text("已開啟點播音效。點下方 ▶ 試聽。"), *games.sounds(r, "deal")]
+        if cmd == "音效關":
+            return [text("已關閉點播音效。")]
+        return [text("已開啟泰文自動翻譯。" if r["thai"] else "已關閉泰文自動翻譯。")]
     if cmd in ("新增管理員", "移除管理員", "黑名單", "解黑"):
         return modify_access(db, c)
     if cmd == "翻譯":
@@ -403,13 +402,14 @@ def route(db, c, now=None):
     if cmd == "記帳教學":
         return [
             text(
-                "記 小明 小美 100 晚餐\n還 小明 小美 40\n查帳\n第一個名字是欠錢的人。也能直接用 LINE 的 @ 標記。"
+                "記 小明 小美 100 晚餐\n還 小明 小美 40\n查帳\n第一個名字是欠錢的人。也能直接用 LINE 的 @ 標記。同群兩人互欠只計差額，等額就結清。"
             )
         ]
     if cmd in ("記", "還"):
         return [ledger.record(r, cmd == "還", arg, c["mentions"])]
-    if cmd == "查帳":
-        return [ledger.show(r, int(arg) if re.fullmatch(r"[0-9]{1,5}", arg) else 1)]
+    if cmd in ("查帳", "明細"):
+        page = int(arg) if re.fullmatch(r"[0-9]{1,5}", arg) else 1
+        return [ledger.show(r, page) if cmd == "查帳" else ledger.history(r, page)]
     if cmd == "一筆勾銷":
         nonce = secrets.token_hex(5)
         r["clear"] = [u, now + 60, nonce, len(r["ledger"])]

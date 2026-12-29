@@ -26,7 +26,8 @@ def room(kind="group"):
         "game": None,
         "ledger": [],
         "names": {},
-        "sound": False,
+        "sound": True,
+        "sound_version": 1,
         "archive": [],
         "consent": [],
         "thai": True,
@@ -35,6 +36,16 @@ def room(kind="group"):
         "withdrawn": [],
         "clear": None,
     }
+
+
+def load_snapshot(payload):
+    db = json.loads(payload) if payload else fresh()
+    # v2.0 had no way to tell an explicit mute from its silent default.
+    # Apply the owner's new default once. Subsequent mutes must survive restarts.
+    for r in db["groups"].values():
+        if "sound_version" not in r:
+            r.update(sound=True, sound_version=1)
+    return db
 
 
 class Store:
@@ -80,7 +91,7 @@ class Store:
                         try:
                             p.watch(self.key)
                             before = p.get(self.key)
-                            db = json.loads(before) if before else fresh()
+                            db = load_snapshot(before)
                             result = fn(db)
                             after = json.dumps(
                                 db, ensure_ascii=False, separators=(",", ":")
@@ -96,7 +107,7 @@ class Store:
             with self.db() as c:
                 c.execute("BEGIN IMMEDIATE")
                 row = c.execute("select payload from bot where id=1").fetchone()
-                db = json.loads(row[0]) if row else fresh()
+                db = load_snapshot(row[0] if row else None)
                 result = fn(db)
                 after = json.dumps(db, ensure_ascii=False, separators=(",", ":"))
                 if not row or after != row[0]:
@@ -106,7 +117,7 @@ class Store:
     def read(self):
         if self.client is not None:
             b = self.client.get(self.key)
-            return json.loads(b) if b else fresh()
+            return load_snapshot(b)
         with self.db() as c:
             row = c.execute("select payload from bot where id=1").fetchone()
-            return json.loads(row[0]) if row else fresh()
+            return load_snapshot(row[0] if row else None)

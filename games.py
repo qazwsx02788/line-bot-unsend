@@ -4,7 +4,11 @@ import secrets
 import time
 
 import ledger
-from views import JADE, RED, audio, dice, hand, label, mentions, panel, text
+from views import JADE, RED, audio, box, dice, hand, label, mentions, panel, text
+
+TOTAL = {"推": 40, "牛": 52}
+HAND_SIZE = {"推": 2, "牛": 5}
+RNG = secrets.SystemRandom()
 
 
 def deck(mode):
@@ -13,8 +17,112 @@ def deck(mode):
         if mode == "推"
         else [[n, s] for s in "♠♥♦♣" for n in range(1, 14)]
     )
-    secrets.SystemRandom().shuffle(cards)
+    RNG.shuffle(cards)
     return cards
+
+
+def resume_deck(r, g):
+    """Keep separate physical packs for the two games in each chat."""
+    saved = r.get("idle_decks", {}).pop(g["mode"], None)
+    if saved is not None:
+        g.update(saved)
+
+
+def save_deck(r, g):
+    r.setdefault("idle_decks", {})[g["mode"]] = {
+        "cards": g["cards"],
+        "pack": g.get("pack", 1),
+    }
+
+
+def draw(g, n):
+    """Use every last card. A new pack may not duplicate the tail in this deal."""
+    mode = g["mode"]
+    if not 0 < n <= TOTAL[mode]:
+        raise ValueError("Invalid deal size")
+    current = g["cards"]
+    g["shuffle_note"] = ""
+    g["deal_count"] = n
+    if len(current) >= n:
+        return [current.pop() for _ in range(n)]
+    tail = current[:]
+    fresh = deck(mode)
+    # Set aside one matching physical copy for each card used from the old pack.
+    # These copies remain in the new pack for subsequent rounds.
+    reserved = []
+    for card in tail:
+        reserved.append(fresh.pop(fresh.index(card)))
+    RNG.shuffle(fresh)
+    batch = tail + [fresh.pop() for _ in range(n - len(tail))]
+    fresh.extend(reserved)
+    RNG.shuffle(fresh)
+    g["cards"] = fresh
+    previous = g.get("pack", 1)
+    g["pack"] = previous + 1
+    g["shuffle_note"] = (
+        f"第 {previous} 副最後 {len(tail)} 張已發完，洗新副補 {n - len(tail)} 張。"
+        if tail
+        else f"第 {previous} 副已發完，已自動洗新副。"
+    )
+    return batch
+
+
+def counts(g):
+    total, left = TOTAL[g["mode"]], len(g["cards"])
+    return (
+        f"第 {g.get('pack', 1)} 副 · 共 {total} 張｜已發 {total - left} · 剩 {left} 張"
+    )
+
+
+def meter(g, *, report=False):
+    total, left = TOTAL[g["mode"]], len(g["cards"])
+    bars = [
+        box("vertical", [], flex=n, height="6px", backgroundColor=color)
+        for n, color in ((total - left, JADE), (left, "#D1DED7"))
+        if n
+    ]
+    content = [
+        label(counts(g), "xs", JADE, True),
+        box("horizontal", bars, cornerRadius="3px"),
+    ]
+    if report and g.get("shuffle_note"):
+        content.append(label(g["shuffle_note"], "xs", RED, True))
+    if not left:
+        content.append(label("本副已發完，下次發牌自動洗新副。", "xs", JADE))
+    return box(
+        "vertical",
+        content,
+        spacing="sm",
+        paddingAll="10px",
+        backgroundColor="#ECF4EE",
+        cornerRadius="8px",
+    )
+
+
+def inventory(r):
+    active = r["game"]
+    body = []
+    for mode, info in (
+        ("牛", "妞妞 · 四種花色各 13 張，無鬼牌"),
+        ("推", "推筒子 · 一至九筒、白板各 4 張"),
+    ):
+        g = (
+            active
+            if active and active["mode"] == mode
+            else r.get("idle_decks", {}).get(mode)
+        )
+        body.append(label(info, "sm", JADE, True))
+        if g is None:
+            body.append(f"尚未發牌 · 共 {TOTAL[mode]} 張")
+        else:
+            body.append(meter(dict(g, mode=mode), report=True))
+    body.append("莊家開牌時整桌一起發，逾時未翻的牌也算已發。")
+    return panel(
+        "聚樂所    /    本聊天室",
+        "牌數統計",
+        body,
+        [("回牌桌", "牌桌"), ("回選單", "選單")],
+    )
 
 
 def score(mode, cards):
@@ -44,20 +152,25 @@ def title(g):
     return cname(g) + f"    /    第 {g['round']} 局"
 
 
-def new(mode, u):
-    return {
+def new(mode, u, r=None):
+    g = {
         "id": secrets.token_hex(5),
         "mode": mode,
         "owner": u,
         "round": 1,
         "players": {},
         "locked": False,
-        "cards": deck(mode),
+        "pack": 1,
         "results": {},
         "net": {},
         "deadline": 0,
         "warned": False,
     }
+    if r is not None:
+        resume_deck(r, g)
+    if "cards" not in g:
+        g["cards"] = deck(mode)
+    return g
 
 
 def board(r, note=""):
@@ -72,6 +185,13 @@ def board(r, note=""):
     open_now = bool(g["deadline"])
     status = "開牌中" if open_now else "已封盤" if g["locked"] else "等待下注"
     body = [label("莊家   " + ledger.display(r, g["owner"]), "md", JADE, True)]
+    body.append(meter(g, report=open_now))
+    if g["players"]:
+        n = (len(g["players"]) + 1) * HAND_SIZE[g["mode"]]
+        line = f"本局 {len(g['players']) + 1} 人，每人 {HAND_SIZE[g['mode']]} 張，共 {n} 張。"
+        if not open_now and 0 < len(g["cards"]) < n:
+            line += "將先發完剩牌，再洗新副補足。"
+        body.append(label(line, "xs"))
     if note:
         body.append(note)
     if g["players"]:
@@ -92,6 +212,7 @@ def board(r, note=""):
         buttons.append(("結算下莊", "下莊"))
     else:
         buttons.append(("收牌", "收牌"))
+    buttons.append(("看牌數", "牌數"))
     return panel(title(g), status, body, buttons, tag(g))
 
 
@@ -99,7 +220,9 @@ def settle(r, timeout=False):
     g = r["game"]
     owner = g["owner"]
     bank, _, mult = g["results"][owner]
-    rows = []
+    rows = [meter(g, report=True)]
+    if g.get("deal_count"):
+        rows.append(label(f"本局已發 {g['deal_count']} 張（含未翻牌）", "xs"))
     for u, bet in g["players"].items():
         if u not in g["results"]:
             if not timeout:
@@ -121,6 +244,7 @@ def settle(r, timeout=False):
             )
         )
     heading = title(g)
+    g.pop("hands", None)
     g.update(round=g["round"] + 1, locked=False, results={}, deadline=0, warned=False)
     rows.append("下一局沿用原金額。可以改押、退注，或由莊家下莊入帳。")
     return panel(
@@ -146,20 +270,25 @@ def finish(r):
             ledger.add(
                 r, owner if net > 0 else u, u if net > 0 else owner, abs(net), cname(g)
             )
+    amounts = ledger.balances(r)
+    for u, net in g["net"].items():
+        if amounts.get((owner, u), 0):
+            due = f"莊家尚欠你 {amounts[owner, u]:,}"
+        elif amounts.get((u, owner), 0):
+            due = f"你尚欠莊家 {amounts[u, owner]:,}"
+        else:
+            due = "雙方已結清"
         rows.append(
             (
                 u,
-                "莊家給你 " + f"{net:,}"
-                if net > 0
-                else f"給莊家 {-net:,}"
-                if net < 0
-                else "平手",
+                f"本桌 {net:+,} ｜抵銷後 {due}",
             )
         )
+    save_deck(r, g)
     r["game"] = None
     if len(rows) == 1:
-        return [text("已下莊，這桌沒有需要入帳的紀錄。")]
-    rows.append((None, "已寫入公帳，輸入「查帳」查看。"))
+        return [text("已下莊，這桌沒有需要入帳的紀錄。\n" + counts(g))]
+    rows.append((None, counts(g) + "\n已寫入公帳，同群雙向欠款自動抵銷。"))
     return mentions(rows)
 
 
@@ -189,12 +318,23 @@ def run(r, u, cmd, arg, admin=False, now=None):
     now = time.time() if now is None else now
     g = r["game"]
     if cmd == "骰子":
-        return [dice(secrets.randbelow(6) + 1), *sounds(r, "dice")]
+        return [dice(secrets.randbelow(6) + 1, r["sound"]), *sounds(r, "dice")]
+    if cmd == "牌數":
+        return [inventory(r)]
     if cmd == "推筒子" and not g:
-        cards = deck("推")
+        trial = new("推", u, r)
+        cards = draw(trial, 4)
+        save_deck(r, trial)
         return [
             hand(cards[:2], "推", score("推", cards[:2])[1], "甲方"),
-            hand(cards[2:4], "推", score("推", cards[2:4])[1], "乙方"),
+            hand(
+                cards[2:4],
+                "推",
+                score("推", cards[2:4])[1],
+                "乙方",
+                stats=meter(trial, report=True),
+                sound=r["sound"],
+            ),
             *sounds(r, "tile"),
         ]
     if r["kind"] == "user":
@@ -218,7 +358,7 @@ def run(r, u, cmd, arg, admin=False, now=None):
         }.get(arg)
         if not mode:
             return [board(r)]
-        r["game"] = new(mode, u)
+        r["game"] = new(mode, u, r)
         return [board(r)]
     if not g:
         return [board(r)]
@@ -238,8 +378,12 @@ def run(r, u, cmd, arg, admin=False, now=None):
     if cmd in ("洗牌", "洗乾淨"):
         if busy:
             return [text("開牌中不能洗牌。")]
-        g["cards"] = deck(g["mode"])
-        return [board(r, "已重新洗牌。")]
+        if not g["cards"]:
+            g["cards"] = deck(g["mode"])
+            g["pack"] = g.get("pack", 1) + 1
+            return [board(r, "上一副已用完，已洗新副。")]
+        RNG.shuffle(g["cards"])
+        return [board(r, "已重新洗牌。只洗剩牌，已發的牌不放回。")]
     if cmd in ("封盤", "開放下注"):
         if busy:
             return [text("本局已在開牌中。")]
@@ -259,7 +403,7 @@ def run(r, u, cmd, arg, admin=False, now=None):
             return [board(r, "請點選金額，或輸入「押50」。")]
         if not re.fullmatch(r"[1-9]\d{0,5}", arg):
             return [text("請輸入 1 到 999999 的整數，例如「押100」。未改動下注。")]
-        limit = 19 if g["mode"] == "推" else 9
+        limit = TOTAL[g["mode"]] // HAND_SIZE[g["mode"]] - 1
         if u not in g["players"] and len(g["players"]) >= limit:
             return [text("這桌已額滿，請等其他人退注。")]
         g["players"][u] = int(arg)
@@ -274,14 +418,20 @@ def run(r, u, cmd, arg, admin=False, now=None):
         return [text("你還沒下注。請在開放時打「押100」。")]
     if u in g["results"]:
         return [text("已經翻過牌了，請等其他人。")]
-    count = 2 if g["mode"] == "推" else 5
+    count = HAND_SIZE[g["mode"]]
     if not busy:
         if u != owner:
             return [text("請先等莊家開牌，之後有 20 秒可以翻牌。")]
-        if len(g["cards"]) < (len(g["players"]) + 1) * count:
-            g["cards"] = deck(g["mode"])
         g.update(locked=True, deadline=now + 20)
-    cards = [g["cards"].pop() for _ in range(count)]
+    # Older in-progress tables can have revealed seats but no saved hands yet.
+    if "hands" not in g:
+        seats = [uid for uid in (owner, *g["players"]) if uid not in g["results"]]
+        dealt = draw(g, len(seats) * count)
+        g["hands"] = {
+            uid: dealt[i * count : (i + 1) * count] for i, uid in enumerate(seats)
+        }
+        g["deal_count"] = (len(g["players"]) + 1) * count
+    cards = g["hands"].pop(u)
     result = score(g["mode"], cards)
     g["results"][u] = result
     done = len(g["results"]) == len(g["players"]) + 1
@@ -293,6 +443,8 @@ def run(r, u, cmd, arg, admin=False, now=None):
             ledger.display(r, u),
             u == owner,
             "" if done else tag(g),
+            stats=meter(g, report=u == owner),
+            sound=r["sound"],
         )
     ]
     if done:
