@@ -54,7 +54,7 @@ def hand(mode, title, cards, score):
     }
 
 
-def reveal(r, t, practice):
+def reveal(r, t, practice, now):
     host = t["owner"]
     mode = t["mode"]
     bets = t["bets"]
@@ -93,7 +93,25 @@ def reveal(r, t, practice):
     for u, v in changes.items():
         t["net"][u] = ledger.points(ledger.cents(t["net"].get(u, 0)) + ledger.cents(v))
     result.update(changes=changes, bets=bets)
+    # Settle only once. Reconnecting clients resume the same reveal timeline.
+    count = len(changes)
+    step = 1250 if count <= 6 else 950 if count <= 10 else 780
+    start = round(now * 1000) + (350 if practice else 2150)
+    result["reveal"] = {"start": start, "step": step}
+    t["show_until"] = (start + count * step) / 1000 + (0 if practice else 2)
     t.update(last=result, round=t["round"] + 1, bets={}, finished=True)
+
+
+def capacity(mode):
+    game = "推" if mode == "tile" else "牛"
+    return games.TOTAL[game] // games.HAND_SIZE[game]
+
+
+def demo_bets(r, t):
+    for i, (label, amount) in enumerate([("阿樂", 50), ("小晴", 100), ("阿豪", 500)]):
+        uid = f"practice-{i}"
+        r["names"][uid] = label
+        bet(t, uid, {"amount": amount})
 
 
 def bet(t, u, data):
@@ -102,8 +120,7 @@ def bet(t, u, data):
         raise MoveError("桌主負責跟所有玩家結算，不能下注。")
     if type(v) is not int or not 1 <= v <= 999999:
         raise MoveError("請選擇 1 到 999999 的整數點數。")
-    game = "推" if t["mode"] == "tile" else "牛"
-    limit = games.TOTAL[game] // games.HAND_SIZE[game] - 1
+    limit = capacity(t["mode"]) - 1
     if u not in t["bets"] and len(t["bets"]) >= limit:
         raise MoveError("這桌已額滿。")
     t["bets"][u] = ["player", v]  # Keep the format of active tables.
@@ -145,6 +162,8 @@ def move(r, u, data, practice=False, now=None):
             id=secrets.token_hex(10),
             round=1,
         )
+        if practice:
+            demo_bets(r, t)
         return
     if not t.get("owner"):
         raise MoveError("請先選一位桌主。")
@@ -157,6 +176,8 @@ def move(r, u, data, practice=False, now=None):
         return
     if op == "next" and t.get("finished"):
         t.update(finished=False, locked=False)
+        if practice:
+            demo_bets(r, t)
     elif t.get("finished"):
         raise MoveError("已結算，請等下一局。")
     elif op == "lock":
@@ -166,8 +187,7 @@ def move(r, u, data, practice=False, now=None):
     elif op == "deal":
         if not practice and not t.get("locked"):
             raise MoveError("請先封盤再開牌。")
-        reveal(r, t, practice)
-        t["show_until"] = now + 4
+        reveal(r, t, practice, now)
     elif op in ("bet", "cancel"):
         if t.get("locked"):
             raise MoveError("已封盤，無法改注。")
@@ -176,14 +196,14 @@ def move(r, u, data, practice=False, now=None):
         else:
             bet(t, u, data)
             if practice:
-                reveal(r, t, True)
+                reveal(r, t, True, now)
     else:
         raise MoveError("操作已失效。")
     if op in ("next", "deal", "lock") or practice:
         t["until"] = now + IDLE
 
 
-def view(r, u, practice=False):
+def view(r, u, practice=False, visitors=None):
     t = table(r)
     host = t.get("owner")
     mode = t.get("mode")
@@ -194,29 +214,31 @@ def view(r, u, practice=False):
     game = {"tile": "推", "niu": "牛"}.get(mode)
     stack = r.get("idle_decks", {}).get(game, {})
     size = games.TOTAL.get(game, 0)
+    visitors = visitors or {}
+    ring = [host, *bets] if host else []
+    if not finished and not t.get("locked"):
+        limit = capacity(mode) if host else 10
+        for uid in [*visitors, u]:
+            if uid not in ring and len(ring) < limit:
+                ring.append(uid)
+    # Turn indices link hands to seats without revealing IDs or relying on names.
+    hands = last.get("hands", {})
+    sequence = [*bets, host] if hands else []
     seats = []
-    for uid in dict.fromkeys([host, *bets, *t["net"]]):
-        if not uid:
-            continue
+    for uid in dict.fromkeys([*ring, *t["net"]]):
         seats.append(
             {
                 "name": name(r, uid),
                 "me": uid == u,
                 "host": uid == host,
+                "photo": visitors.get(uid) if uid in ring else None,
+                "seated": uid in ring,
+                "turn": sequence.index(uid) if uid in sequence else None,
                 "bet": bets.get(uid),
                 "delta": changes.get(uid),
                 "net": t["net"].get(uid, 0),
             }
         )
-    hands = last.get("hands", {})
-    if hands:
-        order = [uid for uid in hands if uid != host]
-        if u in order:
-            order.remove(u)
-            order.insert(0, u)
-        visible = [hands[uid] for uid in [*order, host]]
-    else:
-        visible = []
     return {
         "id": t["id"],
         "mode": mode,
@@ -234,7 +256,8 @@ def view(r, u, practice=False):
         "stake": sum(v for _, v in bets.values()),
         "mine": bets.get(u),
         "seats": seats,
-        "hands": visible,
+        "hands": [hands[uid] for uid in sequence],
+        "reveal": last.get("reveal"),
         "title": last.get("title"),
         "delta": changes.get(u),
         "pack": stack.get("pack", 1),

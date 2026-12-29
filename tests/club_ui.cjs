@@ -2,7 +2,15 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('static/club/index.html','utf8');
 const ids=new Map();
+let now=0,id=0;
+const frames=new Map(), drawn=[];
+const ctx=new Proxy({measureText:s=>({width:s.length*10}),drawImage:i=>{if(i.src)drawn.push(i.src)},
+ createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})},
+ {get:(target,key)=>target[key]??(()=>{})});
 class Node{
+ get clientWidth(){return 370}
+ get clientHeight(){return 430}
+ getContext(){return ctx}
  constructor(data={}) {this.dataset=data;this.children=[];this.style={setProperty(){}};this.classList={toggle(){}};this.value='100'}
  replaceChildren(...args){this.children=args}
  append(...args){this.children.push(...args)}
@@ -17,16 +25,44 @@ const selectors={};
 for(const m of html.matchAll(/ data-([a-z]+)="([^"]+)"/g))(selectors['[data-'+m[1]+']']??=[]).push(new Node({[m[1]]:m[2]}));
 const document={getElementById:k=>ids.get(k),createElement:()=>new Node(),querySelector:()=>new Node(),querySelectorAll:q=>selectors[q],addEventListener(){}};
 const recordings=JSON.parse(fs.readFileSync(0,'utf8'));
-const calls=[];
-const context={document,location:{hash:'',search:''},URLSearchParams,window:{innerWidth:390},AbortController,setTimeout,clearTimeout,console,
+const calls=[],audio=[];
+const context={document,location:{hash:'',search:''},URLSearchParams,window:{innerWidth:390,matchMedia:()=>({matches:false})},AbortController,setTimeout,clearTimeout,console,
+ Date:{now:()=>now},Image:class{naturalWidth=150},audio,
+ requestAnimationFrame:fn=>{frames.set(++id,fn);return id},cancelAnimationFrame:k=>frames.delete(k),
 fetch:async(path,opts)=>{
  const input=JSON.parse(opts.body);calls.push(input);
  const next=recordings.shift();assert.equal(input.op,next.op);
+ if(next.state.reveal)now=next.state.reveal.start-350;
  return {ok:true,json:async()=>({token:"demo-this",state:next.state})}
 }};
+vm.runInNewContext(fs.readFileSync('static/club/oval.js','utf8'),context);
 vm.runInNewContext(fs.readFileSync('static/club/table.js','utf8'),context);
 const get=k=>ids.get(k);
+function checkTurns(){
+ const s=vm.runInNewContext('state',context);
+ audio.length=0;
+ assert.equal(get('primary').disabled,true);
+ assert.equal(s.seats.length,5);
+ for(let i=0;i<=5;i++){
+  now=s.reveal.start+(i+.92)*s.reveal.step;drawn.length=0;
+  const callbacks=[...frames.values()];frames.clear();
+  callbacks.forEach(f=>f());
+  if(i===5)break;
+  assert.equal(audio.length,i+1);
+  assert.equal(audio[i],s.mode==='tile'?'tile':'deal');
+  assert.ok(get('verdict').textContent.includes(s.hands[i].title));
+  assert.equal(get('more').children.length,0);
+  for(const row of get('rows').children)assert.equal(row.children[2].textContent,'—');
+  const back=s.mode==='tile'?'jade':'back';
+  assert.equal(drawn.filter(x=>x.endsWith('/'+back+'.png')).length,(4-i)*s.hands[0].cards.length);
+ }
+ assert.equal(get('more').children.length,5);
+ assert.equal(get('primary').disabled,false);
+}
 setImmediate(async()=>{
+ vm.runInNewContext(`started=true;sounds.tile='tile';sounds.deal='deal';sounds.dice='dice';
+   audioCtx={currentTime:0,createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){}}),
+    createBufferSource:()=>({connect(){},start(){audio.push(this.buffer)}})}`,context);
  assert.equal(get('primary').textContent,'下注並開牌');
  assert.match(get('counter').textContent,/52/);
  assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','dice']);
@@ -34,14 +70,15 @@ setImmediate(async()=>{
  await get('primary').onclick();
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(calls.at(-1).amount,50);
+ checkTurns();
  assert.equal(get('primary').textContent,'下一局');
- assert.equal(get('rows').children.length,2);
- assert.equal(get('stage').firstChild.children.length,2);
+ assert.equal(get('rows').children.length,5);
  await get('primary').onclick();
  for(const b of selectors['[data-mode]'].slice(1)){
     await b.onclick();
     assert.equal(get('primary').textContent,b.dataset.mode==='dice'?'擲骰子':'下注並開牌');
     await get('primary').onclick();await new Promise(resolve=>setImmediate(resolve));
+    if(b.dataset.mode==='tile')checkTurns();
     assert.match(get('verdict').textContent,/點/);
  }
  assert.deepEqual(recordings,[]);console.log('Practice UI logic passed');

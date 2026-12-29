@@ -63,11 +63,15 @@ def test_roles_settlement_and_fractional_offsets():
     assert ledger.balances(r)[host, "甲"] == 50
     assert "已結清" in ledger.record(r, True, "莊家 甲 50.00", {})["text"]
     assert len(r["ledger"]) == 4
-    act(host, "next", now=6)
+    with pytest.raises(casino.MoveError):
+        act(host, "next", now=6)
+    with pytest.raises(casino.MoveError):
+        act(host, "close", now=6)
+    act(host, "next", now=11)
     assert casino.view(r, host)["bets"] == 0
     before = r["idle_decks"]
-    act(host, "close", now=7)
-    act("乙", "open", mode="tile", now=8)
+    act(host, "close", now=12)
+    act("乙", "open", mode="tile", now=13)
     assert r["idle_decks"] == before
     assert not casino.view(r, host)["host"]
     assert "cards" not in json.dumps(casino.view(r, host))
@@ -101,3 +105,49 @@ def test_fractional_balance():
         ledger.add(r, "B", "A", 0.9, "")
     r = json.loads(json.dumps(r))
     assert ledger.balances(r)["A", "B"] == 50
+
+
+@pytest.mark.parametrize("mode,limit,left", [("niu", 10, 2), ("tile", 20, 0)])
+def test_full_ring_seating_and_reconnect(mode, limit, left):
+    r = room()
+    ids = [f"id-{i}" for i in range(limit)]
+    host = ids[0]
+    r["names"] = dict.fromkeys(ids, "同名")
+
+    def act(uid, op, now=1234):
+        t = casino.table(r)
+        casino.move(
+            r,
+            uid,
+            {"op": op, "id": t["id"], "round": t["round"], "mode": mode, "amount": 100},
+            now=now,
+        )
+
+    act(host, "open")
+    for uid in ids[1:]:
+        act(uid, "bet")
+    act(ids[1], "bet")
+    with pytest.raises(casino.MoveError):
+        act("guest", "bet")
+    act(host, "lock")
+    assert not casino.view(r, host)["hands"]
+    act(host, "deal")
+    first = casino.view(r, host)
+    assert first["left"] == left
+    assert (
+        first["waitUntil"] * 1000
+        >= first["reveal"]["start"] + limit * first["reveal"]["step"]
+    )
+    assert [p["turn"] for p in first["seats"]] == [limit - 1, *range(limit - 1)]
+    for index, uid in enumerate(ids):
+        other = casino.view(r, uid)
+        assert other["hands"] == first["hands"]
+        assert other["reveal"] == first["reveal"]
+        assert other["seats"][index]["me"]
+        assert other["seats"][0]["host"]
+        assert sum(p["delta"] for p in other["seats"]) == 0
+    assert not any(p["me"] for p in casino.view(r, "guest")["seats"])
+    act(host, "next", now=first["waitUntil"] + 1)
+    again = casino.view(r, ids[-1])
+    assert len([p for p in again["seats"] if p["seated"]]) == 2
+    assert not again["reveal"] and not again["hands"]

@@ -472,10 +472,30 @@ def test_control_and_backup(chat):
     assert chat.state()["ledger"][0][2] == 100
 
 
+def test_verified_member_photo(monkeypatch):
+    monkeypatch.setenv("CHANNEL_ACCESS_TOKEN", "fixture")
+    response = Mock()
+    monkeypatch.setattr(club.requests, "get", lambda *a, **kw: response)
+    photo = "https://profile.line-scdn.net/abc"
+    profile = {"userId": A, "displayName": "小明", "pictureUrl": photo}
+    response.json.return_value = profile
+    assert club.member(G, A) == ("小明", photo)
+    assert club.member(G, B) is None
+    profile["pictureUrl"] = "https://profile.line-scdn.net.example.com/abc"
+    assert club.member(G, A) == ("小明", None)
+    profile.pop("pictureUrl")
+    assert club.member(G, A) == ("小明", None)
+
+
 def test_club_membership_and_one_time_ticket(chat, monkeypatch):
     monkeypatch.setattr(club, "bot_id", lambda: "@fixture")
     monkeypatch.setattr(
-        club, "member", lambda gid, uid: {A: "小明", B: "眾人"}.get(uid)
+        club,
+        "member",
+        lambda gid, uid: {
+            A: ("小明", "https://profile.line-scdn.net/abc"),
+            B: ("眾人", None),
+        }.get(uid),
     )
     chat("開通")
     assert "oaMessage" in dump(chat("遊戲廳"))
@@ -506,6 +526,8 @@ def test_club_membership_and_one_time_ticket(chat, monkeypatch):
     v = send(a, "state")["state"]
     send(a, "open", 409, id=v["id"], round=v["round"], mode="baccarat")
     t = send(a, "open", id=v["id"], round=v["round"], mode="niu")["state"]
+    assert [p["name"] for p in t["seats"]] == ["小明", "眾人"]
+    assert t["seats"][0]["photo"] == "https://profile.line-scdn.net/abc"
     args = {"id": t["id"], "round": 1}
     assert A not in dump(t) and B not in dump(t)
     send(b, "bet", **args, amount=100)
@@ -551,7 +573,7 @@ def test_solo_is_always_isolated(chat):
         s = res.json["state"]
         assert s["practice"]
         if op == "bet":
-            assert s["size"] == 52 and s["finished"] and s["left"] == 42
+            assert s["size"] == 52 and s["finished"] and s["left"] == 27
     assert 1 <= s["roll"] <= 6
     assert before == bot.store.read()
 

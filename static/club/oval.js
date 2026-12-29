@@ -1,0 +1,265 @@
+"use strict";
+// The game uses one clockwise ring. Rotate the view, never the turn order.
+const Oval = (() => {
+ const clamp=(a,x,b)=>Math.max(a,Math.min(x,b));
+ const gold=["#fff4b9","#d19338","#ffdf83","#7e451a"];
+ const velvet=["#a92d40","#155789","#087969","#693c99","#b04c18","#26507a"];
+ const money=x=>x.toLocaleString("zh-TW");
+ const signed=x=>(x>0?"+":"")+money(x);
+ const family='"Microsoft JhengHei","PingFang TC",sans-serif';
+ function clock(s,now){
+  const t=s.reveal, count=s.hands.length;
+  const progress=!t?count:(now-t.start)/t.step;
+  return {progress,turn:Math.floor(progress),playing:s.finished&&progress<count}
+ }
+ function layout(w,h,players){
+  const n=players.length, at=Math.max(0,players.findIndex(p=>p.me));
+  const spots=[],dense=n>10,portrait=w<h;
+  const top=n===1?0:n===2?1:n===3?2:n<9?(n%2?2:1):(n%2?2:3);
+  const bottom=dense&&n>=15?3:1;
+  const sides=(n-top-bottom)/2;
+  const band=h*(dense?.17:n>=8?.20:n>=6?.235:.295);
+  const foot=h*(dense?.17:n>=8?.235:n>=6?.26:.315);
+  const step=(h-band-foot)/Math.max(sides,1);
+  const sideWidth=Math.min(w*(portrait?.322:.275),dense?215:246);
+  const margin=Math.min(w*.038,14);
+  const edge=sideWidth/2+margin*.55;
+  function spot(x,y,width,height,base=false){
+   const player=players[(spots.length+at)%n];
+   spots.push({player,x,y,width,height,base})
+  }
+  const bottomSpot=i=>spot(w*(.5+i*.33),h-foot/2,w*(bottom===3?.31:.73),foot,true);
+  bottomSpot(0);
+  if(bottom===3)bottomSpot(-1);
+  for(let i=sides-1;i>=0;i--)spot(edge,band+step*(i+.5),sideWidth,step);
+  for(let i=0;i<top;i++)spot(w*(.5+(i-(top-1)/2)*(top===3?.32:portrait?.45:.36)),band/2,w*(top===3?.307:portrait?.4:.33),band);
+  for(let i=0;i<sides;i++)spot(w-edge,band+step*(i+.5),sideWidth,step);
+  if(bottom===3)bottomSpot(1);
+  return {spots,midY:(band+h-foot)/2,midW:w-2*sideWidth-margin*1.5,midH:h-band-foot}
+ }
+ function grad(c,y,h,colors){
+  const g=c.createLinearGradient(0,y,0,y+h);
+  colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g
+ }
+ function box(c,x,y,w,h,r,fill,border,line=1){
+  const a=Math.min(w/2,h/2,r);
+  c.beginPath();c.moveTo(x+a,y);c.arcTo(x+w,y,x+w,y+h,a);c.arcTo(x+w,y+h,x,y+h,a);
+  c.arcTo(x,y+h,x,y,a);c.arcTo(x,y,x+w,y,a);c.closePath();
+  if(fill){c.fillStyle=fill;c.fill()}
+  if(border){c.strokeStyle=border;c.lineWidth=line;c.stroke()}
+ }
+ function disc(c,x,y,r,color,stroke,line=1){
+  c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fillStyle=color;c.fill();
+  if(stroke){c.strokeStyle=stroke;c.lineWidth=line;c.stroke()}
+ }
+ function label(c,text,x,y,size,color,width,weight=700){
+  c.fillStyle=color;c.font=weight+' '+size+'px '+family;
+  c.textAlign="center";c.textBaseline="middle";c.fillText(text,x,y,width)
+ }
+ function trim(c,text,size,width){
+  c.font="700 "+size+"px "+family;
+  const chars=Array.from(text);
+  if(c.measureText(text).width<=width)return text;
+  while(chars.length>1&&c.measureText(chars.join("")+"…").width>width)chars.pop();
+  return chars.join("")+"…"
+ }
+ // Wood, recessed leather and brass rail. Redraw this layer only after resize.
+ function surface(c,w,h){
+  const d=Math.min(w,h), r=d*.35, b=d*.064, x=w*.065, y=h*.115, W=w-2*x,H=h-2*y;
+  c.save();
+  let seed=47;
+  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+  function layer(inset,colors,offset=0){
+   box(c,x+inset,y+inset+offset,W-2*inset,H-2*inset,r-inset,grad(c,y+inset,H-inset*2,colors))
+  }
+  c.shadowColor="#08020a";c.shadowBlur=d*.04;c.shadowOffsetY=d*.036;
+  layer(0,["#21131a","#411410","#23090d"],b*.38);
+  c.shadowBlur=c.shadowOffsetY=0;
+  layer(0,gold,b*.18);
+  layer(0,["#fff5c7","#b26021","#632a1f","#e7a550","#53210d"]);
+  layer(2,["#cb5731","#6c101b","#360913","#771725","#c84d24","#511012"]);
+  layer(b*.79,["#552309","#f9c671","#753009","#ffd987","#a04714"]);
+  layer(b*.93,["#572715","#f4b45e","#683114"]);
+  layer(b,["#be6a20","#f7c467","#eeb159","#dc8e36","#bc651d"]);
+  c.save();c.clip();
+  const light=c.createRadialGradient(w*.5,y+H*.33,0,w*.5,y+H*.33,W*.57);
+  light.addColorStop(0,"#fff1a055");light.addColorStop(1,"#98430844");
+  c.fillStyle=light;c.fillRect(x,y,W,H);
+  for(let i=0;i<d*2;i++){
+   const a=random()*w,t=random()*h;
+   c.beginPath();c.moveTo(a,t);c.bezierCurveTo(a+w*.06,t+random()*4,a+w*.18,t-4,a+w*.39,t);
+   c.lineWidth=random()*1.1;c.strokeStyle=i%2?"#89400b11":"#fffad514";c.stroke()
+  }
+  c.shadowColor="#5b2100";c.shadowBlur=b*.6;
+  box(c,x+b-3,y+b-3,W-2*b+6,H-2*b+6,r-b,null,"#66340c",6);
+  c.restore();
+  for(const inset of [b*1.48,b*1.59,b*.38]){
+   c.setLineDash(inset<b?[3,4]:[]);
+   box(c,x+inset,y+inset,W-2*inset,H-2*inset,r-inset,null,inset<b?"#ffc77888":"#90522469",1);
+  }
+  c.setLineDash([]);
+  for(const u of [.36,.64]){
+   for(const v of [y+b*.4,y+H-b*.4]){
+    box(c,x+W*u-b*.16,v-b*.42,b*.32,b*.84,2,grad(c,v-b*.4,b*.8,gold),"#622908");
+    disc(c,x+W*u,v,b*.06,"#8c4a14","#ffe385")
+   }
+  }
+  c.restore()
+ }
+ function showSeat(c,s,spot,frame,image,reduced){
+  const {player:p,x,y,width:w,height:h,base}=spot;
+  const tile=s.mode==="tile", hand=s.hands[p.turn], on=p.turn===frame.turn&&!!hand;
+  const elapsed=hand?frame.progress-p.turn:-1;
+  const active=on&&frame.playing,shown=elapsed>=.78;
+  const tight=h<72, flat=h<72&&tile&&w>164;
+  const wide=base&&w>390&&h>66;
+  const badge=Math.min(tight?30:56,w*.37,h*(flat?.74:.36));
+  const plateW=Math.min(w*(flat?.59:.96),badge*3.65,wide?w*.32:205);
+  const gap=Math.min(6,h*.042);
+  const area=flat?w-plateW-6:wide?w-plateW*2-8:w*.95;
+  const ch=Math.min((flat?h*.8:wide?h*.79:(h-badge-3*gap)*.88),area/(tile?1.56:base?2.59:2.02),base?144:95);
+  const cw=ch*(tile?.74:.675);
+  const px=wide?x-w*.5+plateW*.5:flat?x-w*.5+plateW*.5:x;
+  const py=wide||flat?y:y+(base?1:-1)*(ch*.54+gap*.7);
+  const cx=flat?x+w*.5-area*.5:x,cy=wide||flat?y:y+(base?-1:1)*(badge*.5+gap*.6);
+  const a=badge*.47,left=px-plateW/2,ax=left+a,ty=py-badge*.18;
+  const nameSize=clamp(9,badge*.34,18);
+  const tx=left+badge+(plateW-badge)*.5;
+  const txW=plateW-badge-8;
+  const sub=(s.finished&&!frame.playing&&p.delta!=null?signed(p.delta)+" 點":p.bet?money(p.bet[1])+" 點":p.host?"坐莊":s.banker?"待下注":"已入座");
+  c.save();
+  c.shadowBlur=active?15:4;c.shadowColor=active?"#fffe92":"#220617bb";c.shadowOffsetY=active?0:2;
+  box(c,left,py-a,plateW,a*2,a,grad(c,py-a,a*2,active?["#9c4110","#51120e"]:["#412026","#180e19"]),active?"#fff6a5":"#d69b4c",active?2:1);
+  c.shadowBlur=c.shadowOffsetY=0;
+  const color=velvet[(Array.from(p.name)[0]?.codePointAt(0)||0)%velvet.length];
+  disc(c,ax,py,a,grad(c,py-a,a*2,[color,"#140f24"]),grad(c,py-a,2*a,gold),2);
+  const portrait=p.photo&&image(p.photo);
+  if(portrait){
+   c.save();c.clip();
+   const side=Math.min(portrait.width,portrait.height);
+   c.drawImage(portrait,(portrait.width-side)/2,(portrait.height-side)/2,side,side,ax-a,py-a,2*a,2*a);c.restore()
+  }else{
+   disc(c,ax,py,a*.83,"#ffffff08","#ffda8650");
+   label(c,p.me?"你":Array.from(p.name)[0]||"客",ax,py,a*1.02,"#fff2c9",a*1.45)
+  }
+  label(c,trim(c,p.name,nameSize,txW),tx,ty,nameSize,"#fff6e5",txW);
+  const subColor=s.finished&&p.delta<0&&!frame.playing?"#ffadab":"#ffda82";
+  const subSize=clamp(9,badge*.30,16);
+  c.font="700 "+subSize+"px "+family;
+  const subWidth=c.measureText(sub).width;
+  const chip=p.bet&&(!s.finished||frame.playing)&&subWidth+subSize*1.5<txW;
+  if(chip){
+   const rx=tx-subWidth/2-2,ry=py+badge*.2;
+   disc(c,rx,ry,subSize*.48,"#dc8421","#ffdf91");
+   disc(c,rx,ry,subSize*.31,"#ffc958","#ad6113");
+  }
+  label(c,sub,tx+(chip?subSize*.63:0),py+badge*.2,subSize,subColor,txW);
+  if(p.host){
+   const radius=Math.max(9,a*.48),bx=ax+a*.8,by=py-a*.63;
+   disc(c,bx,by,radius,"#c11921","#ffdf70",1.8);
+   label(c,"莊",bx,by,radius*1.4,"#fff2a5",radius*1.6,900)
+  }
+  const count=tile?2:5;
+  const spacing=tile?1.045:base?.68:.477;
+  for(let i=0;i<count;i++){
+   const pos=i-(count-1)/2;
+   const t=clamp(0,(elapsed-.38*i/(count-1))/.38,1);
+   const face=reduced?shown:t>=.5;
+   const flip=reduced?1:Math.cos(Math.PI*t);
+   const key=face?hand.cards[i]:tile?"jade":"back";
+   const art=image(key);
+   c.save();
+   c.translate(cx+pos*cw*spacing,cy+Math.abs(pos)*ch*.026-(reduced?0:ch*.11*Math.sin(t*Math.PI)));
+   c.rotate(pos*(tile?.017:base?.091:.059));
+   c.scale(Math.max(.025,Math.abs(flip)),1);
+   c.shadowColor="#29091696";c.shadowOffsetY=ch*.04;c.shadowBlur=ch*.06;
+   if(art)c.drawImage(art,-cw/2,-ch/2,cw,ch);
+   else{
+    box(c,-cw/2,-ch/2,cw,ch,cw*.1,face?"#fff9de":tile?"#115343":"#801124","#ffe394");
+    c.shadowBlur=c.shadowOffsetY=0;
+    label(c,face?faceName(key):"♦",face&&!tile?-cw*.26:0,face&&!tile?-ch*.32:0,cw*.34,face?"#6b1123":"#fbcb76",cw*.8)
+   }
+   c.restore()
+  }
+  if(shown){
+   const sy=cy+ch*.36,fs=clamp(10,ch*.24,19);
+   const sw=Math.min(area*.94,Math.max(3,hand.score.length+1)*fs);
+   box(c,cx-sw*.5,sy-fs*.69,sw,fs*1.4,fs*.36,grad(c,sy-fs,fs*2,["#772216","#330a16"]),"#ffc454",1.2);
+   label(c,hand.score,cx,sy,fs,"#ffec9c",sw-4,900)
+  }
+  c.restore()
+ }
+ function status(s,frame){
+  if(!s.banker)return "等待坐莊";
+  if(frame.playing)return frame.turn<0?"準備開牌":s.hands[frame.turn].title+" 開牌";
+  if(s.finished)return s.delta==null?"本局結算":s.delta===0?"本局平手":signed(s.delta)+" 點";
+  if(s.locked)return "已封盤";
+  return s.mine?"已押 "+money(s.mine[1]):s.host?s.bets+" 人下注":"等待下注"
+ }
+ function paint(c,w,h,s,mode,frame,image,reduced){
+  const ring=s.seats.filter(p=>p.seated);
+  const {spots,midY:y,midW,midH}=layout(w,h,ring);
+  const x=w/2, fs=Math.min(midW*.176,midH*.23,38);
+  const ribbon=Math.min(w*.36,midW,295);
+  c.save();
+  c.translate(x,y-fs*1.26);
+  c.scale(fs/28,fs/28);
+  c.fillStyle="#8c460fc4";c.beginPath();
+  c.moveTo(-17,-10);c.lineTo(-7,-3);c.lineTo(0,-15);c.lineTo(7,-3);c.lineTo(17,-10);
+  c.lineTo(12,4);c.lineTo(-12,4);c.closePath();c.fill();
+  c.fillRect(-12,6,24,2);c.restore();
+  label(c,mode==="tile"?"推 筒 子":"妞 妞",x,y-fs*.32,fs,"#753509ca",midW*.86,900);
+  const message=status(s,frame);
+  const size=clamp(11,ribbon*.092,21);
+  const Y=y+fs*.85;
+  const g=c.createLinearGradient(x-ribbon/2,0,x+ribbon/2,0);
+  ["#47121a00","#581c12f0","#340d16","#581c12f0","#47121a00"].forEach((v,i)=>g.addColorStop(i/4,v));
+  box(c,x-ribbon*.5,Y-size*.96,ribbon,size*1.92,1,g,"#ffdf9766");
+  label(c,trim(c,message,size,ribbon*.87),x,Y,size,"#fff0b2",ribbon*.87);
+  if(frame.playing&&frame.turn>=0&&midH>size*6){
+   const count=s.hands.length;
+   label(c,(frame.turn+1)+"  /  "+count,x,Y+size*1.65,size*.85,"#622513",ribbon)
+  }
+  for(const spot of spots)showSeat(c,s,spot,frame,image,reduced)
+ }
+ let layer,ratio,model,game,frame,request=0;
+ const images=new Map();
+ function getImage(key){
+  if(!images.has(key)){
+   const img=new Image();img.referrerPolicy="no-referrer";
+   img.onload=()=>{if(!request)request=requestAnimationFrame(draw)};
+   img.src=key.startsWith("https://")?key:"/club/art/"+key+".png";
+   images.set(key,img)
+  }
+  const img=images.get(key);
+  return img.naturalWidth?img:null
+ }
+ function draw(){
+  request=0;
+  if(!model)return;
+  const el=document.getElementById("oval"), w=el.clientWidth,h=el.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  if(!layer||ratio!==dpr||el.width!==Math.round(w*dpr)||el.height!==Math.round(h*dpr)){
+   ratio=dpr;layer=document.createElement("canvas");
+   el.width=layer.width=Math.round(w*dpr);el.height=layer.height=Math.round(h*dpr);
+   const b=layer.getContext("2d");b.scale(ratio,ratio);surface(b,w,h)
+  }
+  const c=el.getContext("2d");
+  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,el.width,el.height);c.drawImage(layer,0,0);
+  c.scale(ratio,ratio);paint(c,w,h,model,game,frame,getImage,window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+ }
+ function update(s,mode,current){
+  if(model!==s){
+   for(const k of images.keys())if(k.startsWith("https://")&&!s?.seats.some(p=>p.photo===k))images.delete(k);
+   for(const h of s?.hands||[])h.cards.forEach(getImage)
+  }
+  model=s;game=mode;frame=current;
+  if(!request)draw()
+ }
+ if(typeof window!=="undefined"&&window.addEventListener){
+  window.addEventListener("resize",draw);
+  if(window.ResizeObserver)new ResizeObserver(draw).observe(document.getElementById("oval"))
+ }
+ return {update,clock,status,layout,surface,paint}
+})();

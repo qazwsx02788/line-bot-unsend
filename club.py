@@ -70,7 +70,12 @@ def member(gid, uid):
         res.raise_for_status()
         profile = res.json()
         if profile["userId"] == uid:
-            return profile["displayName"][:48]
+            photo = profile.get("pictureUrl")
+            if not isinstance(photo, str) or not re.fullmatch(
+                r"https://[a-z0-9.-]+\.line-scdn\.net/[^\s]+", photo
+            ):
+                photo = None
+            return profile["displayName"][:48], photo
     except (requests.RequestException, ValueError, KeyError, TypeError):
         pass
     return None
@@ -172,13 +177,31 @@ def command(db, c, r, now):
     if not c.get("member"):
         return [text("LINE 暫時無法確認群組成員資格。請確認仍在群組並重試。")]
     gid = row["gid"]
-    db["groups"][gid]["names"][u] = c["member"]
+    db["groups"][gid]["names"][u], photo = c["member"]
     raw = secrets.token_urlsafe(32)
-    db.setdefault("tickets", {})[digest(raw)] = {"gid": gid, "uid": u, "exp": now + 300}
+    db.setdefault("tickets", {})[digest(raw)] = {
+        "gid": gid,
+        "uid": u,
+        "exp": now + 300,
+        "photo": photo,
+    }
     return [ticket_card(raw)]
 
 
-def session(db, gid, uid, now):
+def group_view(db, gid, uid, now):
+    # Keep profile images scoped to active, verified room visits.
+    visitors = {
+        v["uid"]: v.get("photo")
+        for v in db.get("visits", {}).values()
+        if v["gid"] == gid
+        and v["exp"] > now
+        and v.get("seen", 0) > now - 75
+        and v["uid"] not in db["blocked"]
+    }
+    return casino.view(db["groups"][gid], uid, visitors=visitors)
+
+
+def session(db, gid, uid, now, photo=None):
     r = db["groups"].get(gid)
     if not enabled(r) or uid in db["blocked"]:
         return None
@@ -187,15 +210,17 @@ def session(db, gid, uid, now):
         "gid": gid,
         "uid": uid,
         "exp": now + 7200,
+        "photo": photo,
+        "seen": now,
     }
     casino.expire(r, now)
-    return {"token": token, "state": casino.view(r, uid)}
+    return {"token": token, "state": group_view(db, gid, uid, now)}
 
 
 def exchange(db, key, now):
     row = db.get("tickets", {}).pop(digest(key), None)
     if row and row["exp"] > now:
-        return session(db, row["gid"], row["uid"], now)
+        return session(db, row["gid"], row["uid"], now, row.get("photo"))
 
 
 def liff_login(store, code, token):
@@ -223,8 +248,8 @@ def liff_login(store, code, token):
     def apply(db):
         current = db.get("invites", {}).get(code)
         if current and current["gid"] == row["gid"] and current["exp"] > time.time():
-            db["groups"][row["gid"]]["names"][uid] = who
-            return session(db, row["gid"], uid, time.time())
+            db["groups"][row["gid"]]["names"][uid], photo = who
+            return session(db, row["gid"], uid, time.time(), photo)
 
     return store.mutate(apply)
 
@@ -256,7 +281,7 @@ def register(app, storage):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' https://static.line-scdn.net; connect-src 'self' https://*.line.me https://*.line-scdn.net https://*.line.biz; frame-ancestors 'none'; base-uri 'none'"
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.line-scdn.net; script-src 'self' https://static.line-scdn.net; connect-src 'self' https://*.line.me https://*.line-scdn.net https://*.line.biz; frame-ancestors 'none'; base-uri 'none'"
         )
         return response
 
@@ -290,11 +315,15 @@ def register(app, storage):
             if not enabled(r):
                 return
             if op == "state" and (
-                "club" not in r or r["club"].get("until", now + 1) <= now
+                "club" not in r
+                or r["club"].get("until", now + 1) <= now
+                or row.get("seen", 0) <= now - 45
             ):
                 return store.mutate(refresh)
+            if op != "state":
+                row["seen"] = now
             casino.move(r, row["uid"], data, now=now)
-            return {"state": casino.view(r, row["uid"])}
+            return {"state": group_view(db, row["gid"], row["uid"], now)}
 
         def refresh(db):
             row = db.get("visits", {}).get(digest(token))
@@ -302,7 +331,8 @@ def register(app, storage):
                 r = db["groups"].get(row["gid"])
                 if enabled(r):
                     casino.expire(r, now)
-                    return {"state": casino.view(r, row["uid"])}
+                    row["seen"] = now
+                    return {"state": group_view(db, row["gid"], row["uid"], now)}
 
         try:
             if op == "practice" or token.startswith("demo-"):
@@ -321,6 +351,6 @@ def register(app, storage):
             return jsonify(
                 error="入場券失效或已使用。請回群組打「遊戲廳」重新領票。"
             ), 401
-        response = jsonify(out)
+        response = jsonify(**out, serverNow=round(time.time() * 1000))
         response.headers["Cache-Control"] = "no-store"
         return response

@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const games = {niu:["妞妞","NIU NIU"],tile:["推筒子","TILES"],dice:["骰子","DICE"]};
 const fmt = x => Number(x).toLocaleString("zh-TW",{maximumFractionDigits:2});
 const signed = x => (x>0?"+":"")+fmt(x);
-let token="", state=null, mode="niu", busy=false, poll=false, revision=0, lastDeal="", lastRoll="", started=false, muted=false, toastTime, timer, audioCtx;
+let token="", state=null, mode="niu", busy=false, poll=false, revision=0, lastRoll="", started=false, muted=false, toastTime, timer, audioCtx;
 const sounds={};
 const liveLink=location.hash.includes("ticket=")||location.search.includes("room=")||location.search.includes("liff.");
 const practiceKey="royale.demo", liveKey="royale.visit";
@@ -22,7 +22,7 @@ $("helpBtn").onclick=()=>modal("玩法 · "+games[mode][0],({
  niu:"每人五張牌，先找三張合計為 10 的倍數，剩下兩張看個位。牛牛 3 倍、牛 8 和牛 9 為 2 倍，其他 1 倍。輸家按贏家牌型支付，同分平手。",
  tile:"每人兩張牌，一到九筒加白板各四張。白板算半點，總點數取除以十的餘數。對子勝散牌，白板對最大。同分平手，勝方得一倍。",
  dice:"按「擲骰子」全桌同步看結果。擲骰子不記帳。"
-})[mode]+(mode==="dice"?"":"\n\n每局重新下注，封盤前能改注。桌主封盤後開牌，群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩不入帳。"));
+})[mode]+(mode==="dice"?"":"\n\n每局重新下注，封盤前能改注。封盤後從莊家下一位順時針開牌，依下注順序逐家翻牌，莊家最後開。群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩由四位電腦陪玩，不入帳。"));
 function unlock(){
  started=true;
  try{
@@ -36,10 +36,14 @@ function unlock(){
   }
  }catch{}
 }
-function play(k){
+function play(k,short=false){
  if(!started||muted||!state.sound||!audioCtx)return;
- if(sounds[k]){const src=audioCtx.createBufferSource();src.buffer=sounds[k];src.connect(audioCtx.destination);src.start()}
- else{const a=new Audio("/static/sfx/"+k+".mp3");a.play().catch(()=>{})}
+ if(sounds[k]){const src=audioCtx.createBufferSource();src.buffer=sounds[k];if(short){
+  const gain=audioCtx.createGain(),t=audioCtx.currentTime;
+  gain.gain.setValueAtTime(.88,t);gain.gain.setValueAtTime(.88,t+.53);gain.gain.linearRampToValueAtTime(0,t+.68);
+  src.connect(gain);gain.connect(audioCtx.destination);src.start(t,0,.7)
+ }else{src.connect(audioCtx.destination);src.start()}}
+ else if(!short){const a=new Audio("/static/sfx/"+k+".mp3");a.play().catch(()=>{})}
 }
 document.addEventListener("pointerdown",unlock,{passive:true});
 document.addEventListener("keydown",unlock);
@@ -51,16 +55,21 @@ $("audio").onclick=()=>{
 async function api(op,extra={}){
  const controller=new AbortController(), t=setTimeout(()=>controller.abort(),14000);
  try{
+ const sent=Date.now();
  const res=await fetch("/club/api",{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
  body:JSON.stringify({op,id:state?.id,round:state?.round,...extra}),signal:controller.signal});
  const data=await res.json();
  if(!res.ok)throw Object.assign(new Error(data.error||"連線失敗"),{status:res.status});
+ // Keep the offset fixed mid-hand so network jitter cannot replay a turn.
+ if(data.serverNow&&(!state?.reveal||data.state.reveal?.start!==state.reveal.start))
+  serverOffset=data.serverNow-Date.now()+Math.min(300,(Date.now()-sent)/2);
  if(data.token){token=data.token;save(data.state.practice?practiceKey:liveKey,token)}
  return data.state
  }finally{clearTimeout(t)}
 }
 function stop(msg){
- clearInterval(timer);state=null;token="";$("verdict").textContent=msg;$("room").textContent="未連線";
+ clearInterval(timer);clearTimeout(nextTimer);cancelAnimationFrame(animationId);Oval.update(null);
+ $("hall").classList.toggle("seated",false);state=null;token="";$("verdict").textContent=msg;$("room").textContent="未連線";
  for(const k of ["people","stakes","exit","logout","secondary","count"])$(k).hidden=true;
  $("stage").replaceChildren();$("note").textContent="多人遊玩請在 LINE 群組輸入「遊戲廳」領取個人入場券。";
  button("primary","單人試玩",()=>location.replace("/club?demo=1"));
@@ -120,38 +129,40 @@ async function init(){
 function button(id,title,fn,disabled=false){
  const el=$(id);el.hidden=!title;el.textContent=title||"";el.onclick=fn;el.disabled=disabled
 }
-function drawHand(h,index,shown){
- const tile=mode==="tile",cards=h?.cards||Array(mode==="niu"?5:2).fill(null);
- const box=node("div","hand");const title=node("h3","",h?.title||(index===0?"閒":"莊"));
- if(h)title.append(node("strong","",h.score));
- box.append(title);const pile=node("div");
- cards.forEach((face,i)=>{
-  const c=node("span","card"+(shown?"":" down"));const back=tile?"jade":"back";
-  c.style.setProperty("--rot",((i-(cards.length-1)/2)*(shown?2:mode==="niu"?5:13))+"deg");
-  c.style.setProperty("--delay",(i*.25+index*.08)+.1+"s");
-  for(const v of (face?[face,back]:[back])){
-   const img=node("img");img.src="/club/art/"+v+".png";img.alt=face&&v!==back?faceName(face):"牌背";c.append(img)
-  }
-  pile.append(c)
- });box.append(pile);return box
-}
 function faceName(v){return v[0]==="m"?(v[1]==="0"?"白板":v[1]+"筒"):({h:"♥",c:"♣",d:"♦",s:"♠"})[v[0]]+v[1].replace("T","10")}
+let serverOffset=0,animationId=0,lastSound="",nextTimer;
+function clockNow(){return Date.now()+serverOffset}
 function stage(s,dice){
  const old=$("stage");
+ cancelAnimationFrame(animationId);
+ $("hall").classList.toggle("seated",!dice);
+ const count=s.seats.filter(p=>p.seated).length;
+ $("hall").classList.toggle("packed",count>7);
+ $("hall").classList.toggle("crowd",count>10);
  if(dice){
+  Oval.update(null);
   const key=s.id+s.round;
   if(s.roll&&key!==lastRoll){
    lastRoll=key;const v=node("video");v.muted=true;v.playsInline=true;v.autoplay=true;v.poster="/static/roll/"+s.roll+".jpg";v.src="/static/roll/"+s.roll+"-quiet.mp4";old.replaceChildren(v);v.play().catch(()=>{});play("dice")
   }else if(!s.roll||!old.firstChild){let img=node("img");img.src="/static/roll/"+(s.roll||5)+".jpg";img.alt="骰子";old.replaceChildren(img)}
-  return
+  return false
  }
- const pair=node("div","stagePair");
- const first=s.hands[0], last=s.hands.at(-1);
- pair.append(drawHand(first,0,s.finished),drawHand(last,1,s.finished));old.replaceChildren(pair);
- const key=s.id+"-"+s.number;
- const animate=s.finished&&lastDeal!==key;
- document.querySelector(".felt").classList.toggle("motion",animate);
- if(animate){lastDeal=key;play(mode==="tile"?"tile":"deal")}
+ old.replaceChildren();
+ const tick=()=>{
+  if(state!==s)return false;
+  const frame=Oval.clock(s,clockNow());
+  Oval.update(s,mode,frame);
+  if(!frame.playing)return false;
+  const key=s.id+"-"+s.number+"-"+frame.turn;
+  if(lastSound!==key){
+   lastSound=key;
+   $("verdict").textContent=frame.turn<0?"已封盤，準備開牌":(frame.turn+1)+" / "+s.hands.length+"　"+Oval.status(s,frame);
+   if(frame.turn>=0&&!document.hidden)play(mode==="tile"?"tile":"deal",true)
+  }
+  animationId=requestAnimationFrame(()=>{if(!tick()&&state===s)render()});
+  return true
+ };
+ return tick()
 }
 function render(){
  const s=state;if(!s)return;
@@ -166,9 +177,14 @@ function render(){
  $("identity").textContent=s.practice?"單人練習　·　不寫入群組帳本":s.me+"　·　限群組點數";
  $("logout").hidden=s.practice;$("exit").hidden=!s.host;
  document.querySelectorAll("[data-mode]").forEach(b=>b.classList.toggle("on",b.dataset.mode===mode));
- $("stage").className=mode;stage(s,dice);audioIcon();
+ clearTimeout(nextTimer);
+ $("stage").className=mode;
+ const playing=stage(s,dice);audioIcon();
+ const wait=s.waitUntil*1000-clockNow();
+ $("exit").disabled=playing||wait>0;
+ if(wait>0&&!playing&&s.host)nextTimer=setTimeout(()=>{if(state===s&&!busy)render()},wait+80);
  const bet=s.mine?fmt(s.mine[1])+" 點":"";
- $("verdict").textContent=dice?(s.roll?s.roller+" 擲出了 "+s.roll+" 點":"按下方按鈕擲骰子"):
+ if(!playing)$("verdict").textContent=dice?(s.roll?s.roller+" 擲出了 "+s.roll+" 點":"按下方按鈕擲骰子"):
  !open?"第一位坐莊的玩家負責收付":
  done?s.title+(s.delta!=null?"　"+signed(s.delta)+" 點":""):
  s.host?"已下注 "+s.bets+" 人　·　合計 "+fmt(s.stake)+" 點":
@@ -177,12 +193,9 @@ function render(){
  button("secondary","");
  if(dice)button("primary","擲骰子",()=>move("roll"));
  else if(!open)button("primary",s.practice?"開始試玩":"我要坐莊",()=>move("open",{mode}));
+ else if(playing)button("primary","依序開牌中…",null,true);
  else if(done){
-  button("primary",s.practice||s.host?"下一局":"等待桌主開下一局",()=>move("next"),!s.practice&&!s.host);
-  if(s.host&&s.waitUntil*1000>Date.now()){
-    $("primary").disabled=true;
-    setTimeout(()=>{if(state===s&&!busy)$("primary").disabled=false},Math.min(4100,s.waitUntil*1000-Date.now()+100));
-  }
+  button("primary",s.practice||s.host?"下一局":"等待桌主開下一局",()=>move("next"),!s.practice&&(!s.host||wait>0))
  }
  else if(s.host){
   button("primary",s.locked?"開牌結算":"封盤",()=>move(s.locked?"deal":"lock"),!s.bets);
@@ -198,17 +211,18 @@ function render(){
  }
  $("note").textContent=dice?"自由擲骰，不影響牌桌帳目。":mode==="niu"?"牛牛 3 倍，牛 8、牛 9 為 2 倍，同分平手。":"對子勝散牌，白板對最大。";
  if(!s.practice&&!started&&open&&!s.host&&!done) $("note").textContent+=" 點選籌碼即可啟用音效。";
+ if(s.practice&&!dice)$("note").textContent+="　電腦陪玩，試玩不記帳。";
  $("people").hidden=dice||!s.seats.length;
  $("sum").textContent=s.bets+" 人下注　共 "+fmt(s.stake)+" 點";
  $("rows").replaceChildren();$("more").replaceChildren();
  for(const p of s.seats){
   const tr=node("tr");
-  for(const [txt,v] of [[p.name+(p.host?" ♛":"")+(p.me&&!s.practice?" (你)":""),0],[p.bet?fmt(p.bet[1]):"—",0],[p.delta==null?"—":signed(p.delta),p.delta],[signed(p.net),p.net]]){
+  for(const [txt,v] of [[p.name+(p.host?" · 莊":"")+(p.me&&!s.practice?" (你)":""),0],[p.bet?fmt(p.bet[1]):"—",0],[playing||p.delta==null?"—":signed(p.delta),playing?0:p.delta],[playing?"—":signed(p.net),playing?0:p.net]]){
    tr.append(node("td",v>0?"up":v<0?"downScore":"",txt))
   }
   $("rows").append(tr)
  }
- if(s.hands.length>2)for(const h of s.hands)$("more").append(node("span","",h.title+"　"+h.cards.map(faceName).join(" ")+"　"+h.score))
+ if(!playing)for(const h of s.hands)$("more").append(node("span","",h.title+"　"+h.cards.map(faceName).join(" ")+"　"+h.score))
 }
 $("logout").onclick=()=>modal("離開牌桌","離開畫面不會取消已下的注或替你下莊。要重新進入，請再向機器人領票。","離開",()=>{save(liveKey,"");location.replace("/club?demo=1")});
 $("exit").onclick=()=>modal("結束牌桌","取消未開的注，已結算的點數會保留在公帳。","確定下莊",()=>move("close"));
