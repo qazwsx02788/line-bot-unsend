@@ -26,7 +26,7 @@ from views import text
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 store = Store()
-VERSION = "2.0"
+VERSION = "2.0.1"
 LINE = "https://api.line.me/v2/bot"
 
 
@@ -350,6 +350,7 @@ def verify_line():
     r["game"] = games.new("推", "fixture")
     items = [
         [menu(), settings(r), games.board(r), dice(5), audio("dice")],
+        [menu(show_settings=True)],
         [
             hand([1, 0.5], "推", "1.5 點", "範例", True, "example.1"),
             hand(

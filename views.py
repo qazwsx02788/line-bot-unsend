@@ -97,7 +97,7 @@ def panel(kicker, title, content, buttons=(), tag="", accent=GOLD, alt=None):
     return {"type": "flex", "altText": (alt or title)[:180], "contents": bubble}
 
 
-def menu():
+def menu(*, show_settings=False):
     groups = [
         ("01   一起玩", [("推筒子", "玩推"), ("妞妞", "玩牛"), ("擲骰子", "骰子")]),
         ("02   日常查詢", [("金價", "金價"), ("日圓", "匯率"), ("天氣", "天氣")]),
@@ -115,18 +115,22 @@ def menu():
                 ),
             ]
         )
+    actions = [("目前牌局", "牌桌")]
+    if show_settings:
+        actions.append(("設定", "設定"))
+    actions.append(("打開圖解手冊", BASE + "/guide"))
     return panel(
         "聚樂所    /    CLUBHOUSE",
         "今天想玩什麼？",
         body,
-        [("目前牌局", "牌桌"), ("設定", "設定"), ("打開圖解手冊", BASE + "/guide")],
+        actions,
         alt="聚樂所｜遊戲、記帳、天氣與翻譯",
     )
 
 
 def settings(r):
     return panel(
-        "聚樂所    /    偏好設定",
+        "聚樂所    /    擁有者專用設定",
         "這個聊天室",
         [
             "音效開啟後，開牌或擲骰會附一則可以點播的短音訊。",

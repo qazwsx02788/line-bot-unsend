@@ -79,17 +79,21 @@ ARGS = {
 }
 OPEN = {"id", "開通", "選單", "手冊"}
 ADMIN = {
+    "開通",
     "一筆勾銷",
     "確認清帳",
     "取消清帳",
     "黑名單",
     "解黑",
-    "音效開",
-    "音效關",
-    "泰翻開",
-    "泰翻關",
     "停用",
 }
+SETTING_SWITCHES = {
+    "音效開": "sound",
+    "音效關": "sound",
+    "泰翻開": "thai",
+    "泰翻關": "thai",
+}
+OWNER_ONLY = {"設定", *SETTING_SWITCHES, "新增管理員", "移除管理員", "備份"}
 LOOKUP = {"金價", "匯率", "天氣", "泰", "中"}
 
 
@@ -176,8 +180,12 @@ def allowed(db, c):
     return c["kind"] == "user" or db["groups"].get(c["gid"], {}).get("active", False)
 
 
+def is_owner(u):
+    return bool(u) and u == os.getenv("OWNER_ID")
+
+
 def is_admin(db, u):
-    return bool(u) and (u == os.getenv("OWNER_ID") or u in db["admins"])
+    return is_owner(u) or (bool(u) and u in db["admins"])
 
 
 def permissions(db, c):
@@ -190,11 +198,10 @@ def permissions(db, c):
             if cmd and cmd != "自動泰翻"
             else []
         )
-    personal = cmd in {"音效開", "音效關", "泰翻開", "泰翻關"} and c["kind"] == "user"
-    if cmd in ADMIN | {"開通"} and not personal and not is_admin(db, u):
-        return [text("這項操作限管理員使用。")]
-    if cmd in ("新增管理員", "移除管理員", "備份") and u != os.getenv("OWNER_ID"):
+    if cmd in OWNER_ONLY and not is_owner(u):
         return [text("這項操作限擁有者使用。")]
+    if cmd in ADMIN and not is_admin(db, u):
+        return [text("這項操作限管理員使用。")]
     return None
 
 
@@ -293,7 +300,7 @@ def route(db, c, now=None):
     if cmd == "id":
         return [text("你的 LINE ID\n" + u)]
     if cmd == "選單":
-        return [menu()]
+        return [menu(show_settings=is_owner(u))]
     if cmd == "手冊":
         return [text("聚樂所｜圖解指令手冊\n" + BASE + "/guide")]
     if cmd == "未知":
@@ -303,9 +310,9 @@ def route(db, c, now=None):
         r["active"] = True
         return [
             text(
-                "已開通。自動泰翻中只處理含泰文的句子，管理員可在設定關閉。收回暫存預設關閉。"
+                "已開通。自動泰翻中只處理含泰文的句子，只有機器人擁有者可調整設定。收回暫存預設關閉。"
             ),
-            menu(),
+            menu(show_settings=is_owner(u)),
         ]
     if cmd == "停用":
         if r["game"]:
@@ -316,8 +323,8 @@ def route(db, c, now=None):
         r["names"][u] = c["name"]
     if cmd == "設定":
         return [settings(r)]
-    if cmd in ("音效開", "音效關", "泰翻開", "泰翻關"):
-        r["sound" if cmd.startswith("音") else "thai"] = cmd.endswith("開")
+    if cmd in SETTING_SWITCHES:
+        r[SETTING_SWITCHES[cmd]] = cmd.endswith("開")
         return [
             text(
                 "已"
@@ -330,7 +337,7 @@ def route(db, c, now=None):
     if cmd == "翻譯":
         return [
             text(
-                "翻成泰文：泰 你好\n翻成中文：中 สวัสดี\n含泰文的聊天可自動翻中，輸入「設定」可查看。翻譯文字會交由外部服務處理。"
+                "翻成泰文：泰 你好\n翻成中文：中 สวัสดี\n只有機器人擁有者能開關泰文自動翻譯。翻譯文字會交由外部服務處理。"
             )
         ]
     if cmd == "暫存說明":

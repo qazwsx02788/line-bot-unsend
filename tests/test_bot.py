@@ -112,6 +112,54 @@ def test_auth(chat):
     assert "管理員" in dump(chat("清帳", C))
 
 
+@pytest.mark.parametrize("gid", [G, None], ids=["group", "private"])
+@pytest.mark.parametrize("user", [B, C], ids=["admin", "member"])
+def test_settings_require_owner(chat, gid, user):
+    chat("開通")
+    chat("新增管理員 " + B)
+    assert "設定" not in dump(chat("選單", user, gid))
+    assert "設定" in dump(chat("選單", A, gid))
+    before = bot.store.read()["groups"]
+    for command in ("設定", "！设置", "/設置", "開音效", "關音效", "泰翻開", "泰翻關"):
+        assert "限擁有者" in dump(chat(command, user, gid))
+    # Previously issued cards are shared, so check the sender of every postback.
+    for command in ("設定", "音效開", "音效關", "泰翻開", "泰翻關"):
+        action = views.action(command, command)
+        reply = chat(
+            u=user,
+            gid=gid,
+            extra={"type": "postback", "postback": {"data": action["data"]}},
+        )
+        assert "限擁有者" in dump(reply)
+    assert bot.store.read()["groups"] == before
+    assert "擁有者專用設定" in dump(chat("設定", A, gid))
+    chat("音效開", A, gid)
+    chat("泰翻關", A, gid)
+    state = bot.store.read()["groups"][gid or A]
+    assert state["sound"] and not state["thai"]
+
+
+def test_owner_controls_from_menu(chat, monkeypatch):
+    chat("開通")
+    chat("新增管理員 " + B)
+    shared = chat("選單")[0]["contents"]["footer"]["contents"][0]["contents"][1][
+        "action"
+    ]
+    assert "限擁有者" in dump(tap(chat, shared, B))
+    toggles = tap(chat, shared)[0]["contents"]["footer"]["contents"][0]["contents"]
+    assert "限擁有者" in dump(tap(chat, toggles[0]["action"], B))
+    tap(chat, toggles[0]["action"])
+    tap(chat, toggles[1]["action"])
+    assert chat.state()["sound"] and not chat.state()["thai"]
+    assert "設定" not in dump(chat("開通", B)[1])
+    assert "已同意" in dump(chat("同意暫存", C))
+    assert "已停止" in dump(chat("取消暫存", C))
+    monkeypatch.delenv("OWNER_ID")
+    assert "限擁有者" in dump(chat("設定", B))
+    assert not chat("音效關", "")
+    assert chat.state()["sound"]
+
+
 def test_privacy(chat):
     chat("開通")
     chat("我明天到")
