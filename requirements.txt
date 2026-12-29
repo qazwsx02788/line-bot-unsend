@@ -1,8 +1,8 @@
-flask
-line-bot-sdk
-gunicorn
-requests
-beautifulsoup4
-googletrans==4.0.0rc1
-httpx==0.13.3
-httpcore==0.9.1
+Flask>=3.1,<4
+gunicorn>=23,<28
+requests>=2.32.4,<3
+beautifulsoup4>=4.13,<5
+redis>=5.2,<8
+tzdata>=2025.1
+cryptography>=45,<50
+Pillow>=11.3,<14

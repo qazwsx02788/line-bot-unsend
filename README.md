@@ -1,0 +1,47 @@
+# 聚樂所｜LINE 群組助手
+
+輸入「選單」開啟 Flex 卡片。群組需由機器人管理員先輸入「開通」。個人聊天可以直接查詢、記帳、翻譯與擲骰子。
+
+[五頁圖解手冊](static/guide.pdf) · [音效檔](static/sfx)
+
+| 用途 | 直接輸入 |
+|---|---|
+| 查詢 | 金價、日幣、天氣、天氣台北 |
+| 翻譯 | 泰 你好、中 สวัสดี |
+| 開局 | 玩推、玩牛、骰子 |
+| 玩家 | 押100、開牌、退注、牌桌 |
+| 莊家 | 封盤、開放下注、開牌、收牌、洗牌、下莊 |
+| 記帳 | 記 小明 小美 100、還 小明 小美 40、查帳 |
+| 聊天 | 設定、暫存說明、同意暫存、取消暫存、抓 |
+| 管理員 | 開通、停用、封鎖 @成員、解黑 @成員、清帳、音效開、音效關、泰翻開、泰翻關 |
+| 擁有者 | 新增管理員 @成員、移除管理員 @成員、私訊「備份」 |
+
+舊版驚嘆號指令仍能使用。推筒子與妞妞為群組點數遊戲，不串接金流。開牌逾時會按原下注點數判輸。誤觸、重複開牌及非莊家操作只顯示提醒，不會另扣罰款。只有結束牌桌時，已結算的淨額才會寫入公帳。
+
+## 部署
+
+Python 3.11 以上，執行 `python -m pip install -r requirements.txt`，再執行 `python -m gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4`。LINE Webhook 使用 HTTPS 的 `/callback`。修改設定後請檢查 `/health`。
+
+| 環境變數 | 設定 |
+|---|---|
+| CHANNEL_ACCESS_TOKEN、CHANNEL_SECRET | 使用 LINE Messaging API 憑證。勿寫入 Git |
+| OWNER_ID | 機器人擁有者的 LINE 使用者 ID |
+| REDIS_URL | Render Key Value 的內部連線。無此設定時本機用 BOT_DB 指向 SQLite |
+| API_PASSWORD | 控制台專用的隨機密碼。未設則拒絕所有控制台請求 |
+| BACKUP_KEY | 用 cryptography 的 Fernet.generate_key() 生成，需另外保管。遺失就無法解密舊備份 |
+| PUBLIC_URL | HTTPS 公開網址。Render 預設採用 RENDER_EXTERNAL_URL |
+| GOOGLE_TRANSLATE_KEY | 選填。未設時會使用 MyMemory 做中泰互譯，少量問候語直接在本機處理 |
+
+## 資料與備份
+
+免費 Key Value 能跨網站重新部署保存資料，但該資料服務本身重啟會失去內容。正式長期保存請改用有持久化及備份的 Redis 相容服務。群組開通狀態、黑名單、牌桌、帳本均使用同一份交易快照，適用於小型群組。重啟前請完成牌局、私訊「備份」，妥善保存加密檔及獨立的 BACKUP_KEY。舊版程序的記憶體資料無法自動移轉。
+
+控制台相容原本的 POST /api/control，以 JSON 傳入 password、command 和 payload。支援 get_status、blacklist_add、blacklist_remove、broadcast、reset_game、backup 和 restore。broadcast 只寄給已開通群組。restore 需要 payload.backup 填入備份檔中的加密字串，且 payload.confirm 為 RESTORE。預設只接受空資料庫。覆寫現有資料前先另存備份，然後才可明確指定 payload.replace 為 true。
+
+收回暫存預設關閉。個人同意後才處理其普通文字及圖片，限本聊天室，10 分鐘到期，最多暫存 100 則和 30 則已收回訊息。圖片限 5 MB 內，會縮圖。備份排除暫存、個人同意紀錄與下載連結。請遵循 [LINE 對收回訊息的建議](https://developers.line.biz/en/docs/messaging-api/receiving-messages/#processing-on-receipt-of-unsend-event)，先告知所有群組成員。一般中文聊天不送翻譯服務。開啟泰翻中時，含泰文字母的句子會傳給翻譯服務。
+
+## 資料來源與測試
+
+金價每次重新請求[黃金價格資訊站](https://www.goldlegend.com/tw/price)，交叉核對台灣日期、價目列和單位。主要來源無當日可驗證資料時才改查[久久銀樓桃園黃金條塊](https://99golden.tw/)每錢起價。兩者皆無當日資料就不報價。這是商家當日牌告，並非即時成交價。匯率採[比率網](https://www.findrate.tw/JPY/)臺銀現鈔賣出與 [Frankfurter](https://frankfurter.dev/) 參考匯率。天氣使用 [Open-Meteo](https://open-meteo.com/)。
+
+執行 `python -m pip install -r requirements-test.txt` 和 `python -m pytest -q`。測試使用替身與暫存資料庫，不向 LINE 發送訊息。控制台 verify_line 透過 LINE 官方驗證 API 檢查卡片格式與 Webhook 設定，不會向任何聊天室推送訊息。
