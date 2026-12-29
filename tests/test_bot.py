@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet
 
 import animation
 import app as bot
+import casino
 import club
 import commands
 import games
@@ -534,6 +535,16 @@ def test_club_membership_and_one_time_ticket(chat, monkeypatch):
     send(b, "lock", 409, **args)
     send(a, "lock", **args)
     out = send(a, "deal", **args)
+    assert len(out["state"]["private"]) == 5 and not out["state"]["hands"]
+    assert not chat.state()["ledger"]
+    groups = chat.state()["club"]["pending"]["cards"]
+    for token, who in [(b, B), (a, A)]:
+        out = send(
+            token,
+            "confirm",
+            **args,
+            pick=next(iter(casino.combinations(groups[who])), []),
+        )
     send(a, "deal", 409, **args)
     player = send(b, "state")["state"]
     assert player["hands"] == out["state"]["hands"]
@@ -573,7 +584,29 @@ def test_solo_is_always_isolated(chat):
         s = res.json["state"]
         assert s["practice"]
         if op == "bet":
-            assert s["size"] == 52 and s["finished"] and s["left"] == 27
+            assert s["size"] == 52 and s["deal"] and s["left"] == 27
+            assert len(s["private"]) == 5 and not s["hands"]
+            pick = next(
+                iter(
+                    casino.combinations(
+                        club.demos[entry["token"]][1]["club"]["pending"]["cards"]["me"]
+                    )
+                ),
+                [],
+            )
+            res = client.post(
+                "/club/api",
+                json={
+                    "op": "confirm",
+                    "pick": pick,
+                    "id": s["id"],
+                    "round": s["round"],
+                },
+                headers={"Authorization": "Bearer " + entry["token"]},
+            )
+            assert res.status_code == 200
+            s = res.json["state"]
+            assert s["finished"] and s["left"] == 27
     assert 1 <= s["roll"] <= 6
     assert before == bot.store.read()
 

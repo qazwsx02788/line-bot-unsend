@@ -4,13 +4,15 @@ const Oval = (() => {
  const clamp=(a,x,b)=>Math.max(a,Math.min(x,b));
  const gold=["#fff4b9","#d19338","#ffdf83","#7e451a"];
  const velvet=["#a92d40","#155789","#087969","#693c99","#b04c18","#26507a"];
- const money=x=>x.toLocaleString("zh-TW");
- const signed=x=>(x>0?"+":"")+money(x);
+ const money=x=>"$"+Math.abs(x).toLocaleString("zh-TW");
+ const signed=x=>(x>0?"+":x<0?"−":"")+money(x);
  const family='"Microsoft JhengHei","PingFang TC",sans-serif';
  function clock(s,now){
   const t=s.reveal, count=s.hands.length;
   const progress=!t?count:(now-t.start)/t.step;
-  return {progress,turn:Math.floor(progress),playing:s.finished&&progress<count}
+  const dealing=s.deal?(now-s.deal.start)/s.deal.duration:1;
+  const remaining=s.deadline?Math.max(0,Math.ceil((s.deadline-now)/1000)):null;
+  return {progress,turn:Math.floor(progress),playing:s.finished&&progress<count,dealing,remaining}
  }
  function layout(w,h,players){
   const n=players.length, at=Math.max(0,players.findIndex(p=>p.me));
@@ -106,11 +108,69 @@ const Oval = (() => {
   }
   c.restore()
  }
+ // Carved ivory body, green bamboo base and inset, concentric circle suit.
+ function mahjong(c,w,h,face){
+  const x=-w/2,y=-h*.49,H=h*.86,r=w*.105;
+  box(c,x,y+h*.13,w,H,r,grad(c,y,h,["#82dfb7","#0d966f","#055942"]),"#094b38",.8);
+  c.shadowBlur=c.shadowOffsetY=0;
+  box(c,x,y+h*.068,w,H,r,grad(c,y,h,["#fffbde","#e7d7a6","#ad925e"]),"#a28657",.7);
+  box(c,x,y,w,H,r,grad(c,y,H,face?["#fffef1","#f7efd9","#fff9e7"]:["#63d5a0","#158569","#0a644c"]),face?"#d6c8a2":"#d7ffe1",1);
+  box(c,x+2,y+2,w-4,H-4,r*.9,null,face?"#fffffc":"#ffffff45",.85);
+  if(!face)return;
+  const n=Number(face[1]),mid=y+H/2;
+  const blue="#173e80",red="#bf1d2b",green="#087050";
+  if(!n){
+   for(const a of [.14,.20]){
+    box(c,x+w*a,y+w*a,w*(1-2*a),H-w*2*a,w*.033,null,blue,w*(a===.14?.048:.02))
+   }
+   return
+  }
+  const dots=[
+   [],[[0,0,green]], [[0,-1,green],[0,1,blue]],
+   [[-1,-1,blue],[0,0,red],[1,1,green]],
+   [[-1,-1,blue],[1,-1,green],[-1,1,green],[1,1,blue]]
+  ];
+  dots[5]=[...dots[4],[0,0,red]];
+  dots[6]=[-1,0,1].flatMap(j=>[-1,1].map(i=>[i,j,j===-1?green:red]));
+  dots[7]=[[-1,-1,green],[0,-.65,green],[1,-.3,green],[-1,.36,red],[1,.36,red],[-1,1,red],[1,1,red]];
+  dots[8]=[-1,-.33,.33,1].flatMap(j=>[-1,1].map(i=>[i,j,blue]));
+  dots[9]=[-1,0,1].flatMap(j=>[-1,0,1].map(i=>[i,j,[blue,red,green][j+1]]));
+  for(const [col,row,color] of dots[n]){
+   const X=col*w*(n===9?.287:n===3?.205:.218);
+   const Y=mid+row*H*(n===2?.217:n>=7?.337:.294);
+   const R=w*[0,.36,.206,.154,.183,.165,.152,.124,.122,.121][n];
+   disc(c,X,Y+R*.11,R,"#fff","#fff9e4",.7);
+   disc(c,X,Y,R,color);
+   disc(c,X,Y,R*.65,"#fff9e5");
+   disc(c,X,Y,R*.47,n===1?red:color);
+   if(n===1){
+    disc(c,X,Y,R*.27,"#ffefd8");disc(c,X,Y,R*.17,red);
+    for(let i=0;i<12;i++)disc(c,X+R*.83*Math.cos(i*Math.PI/6),Y+R*.83*Math.sin(i*Math.PI/6),R*.065,"#fff2b6")
+   }else disc(c,X,Y,R*.14,"#fff7ce")
+  }
+ }
+ function flight(c,frame,p,i,cx,cy,angle,w,h,reduced){
+  const j=i*frame.count+p.turn;
+  const collecting=frame.collect!=null;
+  let t=collecting?frame.collect:frame.dealing;
+  const order=collecting?frame.count*5-1-j:j;
+  t=clamp(0,(t-.78*order/(frame.count*5-1))/.22,1);
+  if(collecting)t=1-t;
+  if(t<=0)return false;
+  if(reduced)t=1;
+  const u=1-(1-t)**2;
+  const lift=Math.sin(Math.PI*t);
+  c.translate(frame.x+(cx-frame.x)*u,frame.y+(cy-frame.y)*u-lift*h*.47);
+  c.rotate(angle*u+(1-u)*.55+lift*.23);
+  const size=.5+.5*u;
+  c.scale(size,size);
+  return true
+ }
  function showSeat(c,s,spot,frame,image,reduced){
   const {player:p,x,y,width:w,height:h,base}=spot;
   const tile=s.mode==="tile", hand=s.hands[p.turn], on=p.turn===frame.turn&&!!hand;
   const elapsed=hand?frame.progress-p.turn:-1;
-  const active=on&&frame.playing,shown=elapsed>=.78;
+  const active=on&&frame.playing,shown=elapsed>=.78&&frame.collect==null;
   const tight=h<72, flat=h<72&&tile&&w>164;
   const wide=base&&w>390&&h>66;
   const badge=Math.min(tight?30:56,w*.37,h*(flat?.74:.36));
@@ -126,7 +186,9 @@ const Oval = (() => {
   const nameSize=clamp(9,badge*.34,18);
   const tx=left+badge+(plateW-badge)*.5;
   const txW=plateW-badge-8;
-  const sub=(s.finished&&!frame.playing&&p.delta!=null?signed(p.delta)+" 點":p.bet?money(p.bet[1])+" 點":p.host?"坐莊":s.banker?"待下注":"已入座");
+  const settled=s.finished&&!frame.playing&&p.delta!=null;
+  const waiting=s.deal&&frame.dealing>=1;
+  const sub=settled?signed(p.delta):waiting?(p.ready?"已組好":"組牌中"):p.bet?money(p.bet[1]):p.host?"坐莊":s.banker?"待下注":"已入座";
   c.save();
   c.shadowBlur=active?15:4;c.shadowColor=active?"#fffe92":"#220617bb";c.shadowOffsetY=active?0:2;
   box(c,left,py-a,plateW,a*2,a,grad(c,py-a,a*2,active?["#9c4110","#51120e"]:["#412026","#180e19"]),active?"#fff6a5":"#d69b4c",active?2:1);
@@ -143,11 +205,11 @@ const Oval = (() => {
    label(c,p.me?"你":Array.from(p.name)[0]||"客",ax,py,a*1.02,"#fff2c9",a*1.45)
   }
   label(c,trim(c,p.name,nameSize,txW),tx,ty,nameSize,"#fff6e5",txW);
-  const subColor=s.finished&&p.delta<0&&!frame.playing?"#ffadab":"#ffda82";
-  const subSize=clamp(9,badge*.30,16);
+  const subColor=settled?(p.delta<0?"#ff908b":p.delta>0?"#6cffd1":"#fff3c5"):waiting&&p.ready?"#6cffd1":"#ffda82";
+  const subSize=clamp(9,badge*(settled?.38:.30),settled?21:16);
   c.font="700 "+subSize+"px "+family;
   const subWidth=c.measureText(sub).width;
-  const chip=p.bet&&(!s.finished||frame.playing)&&subWidth+subSize*1.5<txW;
+  const chip=!waiting&&p.bet&&(!s.finished||frame.playing)&&subWidth+subSize*1.5<txW;
   if(chip){
    const rx=tx-subWidth/2-2,ry=py+badge*.2;
    disc(c,rx,ry,subSize*.48,"#dc8421","#ffdf91");
@@ -160,29 +222,41 @@ const Oval = (() => {
    label(c,"莊",bx,by,radius*1.4,"#fff2a5",radius*1.6,900)
   }
   const count=tile?2:5;
-  const spacing=tile?1.045:base?.68:.477;
+  const spacing=tile?1.12:base?.68:.477;
+  if(!tile&&!s.deal&&!s.finished){c.restore();return}
+  if(!tile&&s.deal&&frame.dealing>=1&&p.me&&s.private.length){
+   frame.rack={x:cx,y:cy,height:Math.min(ch*1.08,(wide?area:w)/3.68)};
+   c.restore();return
+  }
   for(let i=0;i<count;i++){
    const pos=i-(count-1)/2;
    const t=clamp(0,(elapsed-.38*i/(count-1))/.38,1);
    const face=reduced?shown:t>=.5;
    const flip=reduced?1:Math.cos(Math.PI*t);
    const key=face?hand.cards[i]:tile?"jade":"back";
-   const art=image(key);
+   const art=tile?null:image(key);
    c.save();
-   c.translate(cx+pos*cw*spacing,cy+Math.abs(pos)*ch*.026-(reduced?0:ch*.11*Math.sin(t*Math.PI)));
-   c.rotate(pos*(tile?.017:base?.091:.059));
+   const targetX=cx+pos*cw*spacing,targetY=cy+Math.abs(pos)*ch*.026;
+   const angle=pos*(tile?.015:base?.091:.059);
+   if(!tile&&(frame.dealing<1||frame.collect!=null)){
+    if(!flight(c,frame,p,i,targetX,targetY,angle,cw,ch,reduced)){c.restore();continue}
+   }else{
+    c.translate(targetX,targetY-(reduced?0:ch*.11*Math.sin(t*Math.PI)));
+    c.rotate(angle)
+   }
    c.scale(Math.max(.025,Math.abs(flip)),1);
    c.shadowColor="#29091696";c.shadowOffsetY=ch*.04;c.shadowBlur=ch*.06;
-   if(art)c.drawImage(art,-cw/2,-ch/2,cw,ch);
+   if(tile)mahjong(c,cw,ch,face?key:null);
+   else if(art)c.drawImage(art,-cw/2,-ch/2,cw,ch);
    else{
-    box(c,-cw/2,-ch/2,cw,ch,cw*.1,face?"#fff9de":tile?"#115343":"#801124","#ffe394");
+    box(c,-cw/2,-ch/2,cw,ch,cw*.1,face?"#fff9de":"#801124","#ffe394");
     c.shadowBlur=c.shadowOffsetY=0;
-    label(c,face?faceName(key):"♦",face&&!tile?-cw*.26:0,face&&!tile?-ch*.32:0,cw*.34,face?"#6b1123":"#fbcb76",cw*.8)
+    label(c,face?faceName(key):"♦",face?-cw*.26:0,face?-ch*.32:0,cw*.34,face?"#6b1123":"#fbcb76",cw*.8)
    }
    c.restore()
   }
   if(shown){
-   const sy=cy+ch*.36,fs=clamp(10,ch*.24,19);
+   const sy=cy+ch*(tile?.46:.36),fs=clamp(10,ch*.24,19);
    const sw=Math.min(area*.94,Math.max(3,hand.score.length+1)*fs);
    box(c,cx-sw*.5,sy-fs*.69,sw,fs*1.4,fs*.36,grad(c,sy-fs,fs*2,["#772216","#330a16"]),"#ffc454",1.2);
    label(c,hand.score,cx,sy,fs,"#ffec9c",sw-4,900)
@@ -191,8 +265,14 @@ const Oval = (() => {
  }
  function status(s,frame){
   if(!s.banker)return "等待坐莊";
+  if(frame.collect!=null)return "收牌中";
+  if(s.deal){
+   if(frame.dealing<1)return "發牌中";
+   const ready=s.seats.filter(p=>p.seated&&p.ready).length;
+   return "組牌 "+ready+" / "+(s.bets+1)
+  }
   if(frame.playing)return frame.turn<0?"準備開牌":s.hands[frame.turn].title+" 開牌";
-  if(s.finished)return s.delta==null?"本局結算":s.delta===0?"本局平手":signed(s.delta)+" 點";
+  if(s.finished)return s.delta==null?"本局結算":s.delta===0?"本局平手":signed(s.delta);
   if(s.locked)return "已封盤";
   return s.mine?"已押 "+money(s.mine[1]):s.host?s.bets+" 人下注":"等待下注"
  }
@@ -201,6 +281,7 @@ const Oval = (() => {
   const {spots,midY:y,midW,midH}=layout(w,h,ring);
   const x=w/2, fs=Math.min(midW*.176,midH*.23,38);
   const ribbon=Math.min(w*.36,midW,295);
+  if(mode!=="niu"||s.finished&&frame.collect==null||s.deal&&frame.dealing>=1){
   c.save();
   c.translate(x,y-fs*1.26);
   c.scale(fs/28,fs/28);
@@ -209,9 +290,11 @@ const Oval = (() => {
   c.lineTo(12,4);c.lineTo(-12,4);c.closePath();c.fill();
   c.fillRect(-12,6,24,2);c.restore();
   label(c,mode==="tile"?"推 筒 子":"妞 妞",x,y-fs*.32,fs,"#753509ca",midW*.86,900);
+  }
   const message=status(s,frame);
   const size=clamp(11,ribbon*.092,21);
-  const Y=y+fs*.85;
+  const stack=mode==="niu"&&(frame.dealing<1||frame.collect!=null||!s.deal&&!s.finished);
+  const Y=y+fs*(stack?1.16:.85);
   const g=c.createLinearGradient(x-ribbon/2,0,x+ribbon/2,0);
   ["#47121a00","#581c12f0","#340d16","#581c12f0","#47121a00"].forEach((v,i)=>g.addColorStop(i/4,v));
   box(c,x-ribbon*.5,Y-size*.96,ribbon,size*1.92,1,g,"#ffdf9766");
@@ -219,6 +302,17 @@ const Oval = (() => {
   if(frame.playing&&frame.turn>=0&&midH>size*6){
    const count=s.hands.length;
    label(c,(frame.turn+1)+"  /  "+count,x,Y+size*1.65,size*.85,"#622513",ribbon)
+  }
+  frame.x=x;frame.y=y-fs*.65;frame.count=ring.length;frame.rack=null;
+  if(mode==="niu"&&(frame.dealing<1||frame.collect!=null||!s.deal&&!s.finished)){
+   const back=image("back");
+   if(back){
+    const ch=Math.min(74,midH*.47,midW*.63);
+    c.save();c.translate(frame.x,frame.y-ch*.16);c.rotate(-.12);
+    c.shadowColor="#39162180";c.shadowBlur=4;
+    for(let i=4;i>=0;i--)c.drawImage(back,-ch*.34+i*1.3,-ch*.5+i,ch*.68,ch);
+    c.restore()
+   }
   }
   for(const spot of spots)showSeat(c,s,spot,frame,image,reduced)
  }
@@ -247,12 +341,17 @@ const Oval = (() => {
   }
   const c=el.getContext("2d");
   c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,el.width,el.height);c.drawImage(layer,0,0);
-  c.scale(ratio,ratio);paint(c,w,h,model,game,frame,getImage,window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  c.scale(ratio,ratio);paint(c,w,h,model,game,frame,getImage,window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  if(frame.rack){
+   const el=document.getElementById("rack");
+   el.style.left=frame.rack.x+"px";el.style.top=frame.rack.y+"px";
+   el.style.height=frame.rack.height+"px"
+  }
  }
  function update(s,mode,current){
   if(model!==s){
    for(const k of images.keys())if(k.startsWith("https://")&&!s?.seats.some(p=>p.photo===k))images.delete(k);
-   for(const h of s?.hands||[])h.cards.forEach(getImage)
+   if(s?.mode==="niu"){for(const h of s.hands)h.cards.forEach(getImage);s.private.forEach(getImage)}
   }
   model=s;game=mode;frame=current;
   if(!request)draw()

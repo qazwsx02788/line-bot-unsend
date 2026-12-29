@@ -1,5 +1,6 @@
-"""One points-only web table per group. All moves run inside Store.mutate."""
+"""One web table per group. All moves run inside Store.mutate."""
 
+import itertools
 import secrets
 import time
 
@@ -23,7 +24,11 @@ def table(r):
     )
 
 
-def close(r):
+def close(r, practice=False):
+    t = r.get("club", {})
+    if t.get("pending") and not practice:
+        # Leaving a group after seeing a bad hand cannot erase the round.
+        settle(r, t, False, time.time())
     r.pop("club", None)
 
 
@@ -32,11 +37,19 @@ def remove_user(r, uid):
     if t:
         if t.get("owner") == uid:
             close(r)
-        else:
+        elif not t.get("pending"):
             t["bets"].pop(uid, None)
 
 
+def due(t, now):
+    deadline = t.get("pending", {}).get("deadline")
+    return bool(deadline and now * 1000 >= deadline)
+
+
 def expire(r, now):
+    t = r.get("club", {})
+    if due(t, now):
+        settle(r, t, False, now)
     if r.get("club", {}).get("until", now + 1) <= now:
         close(r)
 
@@ -54,13 +67,47 @@ def hand(mode, title, cards, score):
     }
 
 
-def reveal(r, t, practice, now):
+def combinations(cards):
+    values = [min(n, 10) for n, _ in cards]
+    return [
+        list(pick)
+        for pick in itertools.combinations(range(5), 3)
+        if sum(values[i] for i in pick) % 10 == 0
+    ]
+
+
+def arrange(cards, pick):
+    return [cards[i] for i in [*pick, *(j for j in range(5) if j not in pick)]]
+
+
+def confirm(r, t, uid, pick, practice, now):
+    pending = t["pending"]
+    if uid not in pending["cards"] or uid in pending["ready"]:
+        raise MoveError("本局沒有等待你確認的手牌。")
+    if (
+        not isinstance(pick, list)
+        or len(pick) not in (0, 3)
+        or not all(type(i) is int for i in pick)
+    ):
+        raise MoveError("請選三張牌，或確認無牛。")
+    choices = combinations(pending["cards"][uid])
+    if sorted(pick) not in (choices or [[]]):
+        raise MoveError(
+            "還有組合可以湊牛，請再試試。"
+            if not pick
+            else "這三張湊不成牛，請重新選牌。"
+        )
+    pending["ready"][uid] = pick
+    if len(pending["ready"]) == len(pending["cards"]):
+        settle(r, t, practice, now)
+
+
+def deal(r, t, practice, now):
     host = t["owner"]
     mode = t["mode"]
     bets = t["bets"]
     if not bets:
         raise MoveError("等玩家下注後再開牌。")
-    result = {"round": t["round"], "hands": {}}
     game = "推" if mode == "tile" else "牛"
     if r.get("game") and r["game"]["mode"] == game:
         raise MoveError("聊天室正在用這副牌，請先在聊天室下莊。")
@@ -68,10 +115,50 @@ def reveal(r, t, practice, now):
     n = games.HAND_SIZE[game]
     cards = games.draw(pack, (len(bets) + 1) * n)
     games.save_deck(r, pack)
+    order = [*bets, host] if mode == "niu" else [host, *bets]
+    groups = {
+        u: cards[i :: len(order)] if mode == "niu" else cards[i * n : (i + 1) * n]
+        for i, u in enumerate(order)
+    }
+    pending = t["pending"] = {
+        "cards": groups,
+        "note": pack.get("shuffle_note", ""),
+        "ready": {},
+    }
+    if mode == "tile":
+        settle(r, t, practice, now)
+        return
+    start = round(now * 1000) + (250 if practice else 2000)
+    duration = 1400 + len(order) * 160
+    pending.update(
+        deal={"start": start, "duration": duration},
+        deadline=None if practice else start + duration + 30000,
+    )
+    t["locked"] = True
+    if practice:
+        for u in order:
+            if u != "me":
+                pending["ready"][u] = next(iter(combinations(groups[u])), [])
+
+
+def settle(r, t, practice, now):
+    pending = t.pop("pending")
+    host, mode, bets = t["owner"], t["mode"], t["bets"]
+    game = "推" if mode == "tile" else "牛"
+    result = {
+        "round": t["round"],
+        "hands": {},
+        "title": "本局結算",
+        "note": pending["note"],
+    }
     changes = {}
-    result.update(title="本局結算", note=pack.get("shuffle_note", ""))
-    for i, u in enumerate([host, *bets]):
-        group = cards[i * n : (i + 1) * n]
+    for u in [host, *bets]:
+        group = pending["cards"][u]
+        if mode == "niu":
+            pick = pending["ready"].get(u)
+            if pick is None:
+                pick = next(iter(combinations(group)), [])
+            group = arrange(group, pick)
         score, desc, mult = games.score(game, group)
         result["hands"][u] = hand(game, name(r, u), group, desc)
         if u == host:
@@ -119,7 +206,7 @@ def bet(t, u, data):
     if u == t["owner"]:
         raise MoveError("桌主負責跟所有玩家結算，不能下注。")
     if type(v) is not int or not 1 <= v <= 999999:
-        raise MoveError("請選擇 1 到 999999 的整數點數。")
+        raise MoveError("請輸入 1 到 999999 元的整數金額。")
     limit = capacity(t["mode"]) - 1
     if u not in t["bets"] and len(t["bets"]) >= limit:
         raise MoveError("這桌已額滿。")
@@ -128,7 +215,8 @@ def bet(t, u, data):
 
 def move(r, u, data, practice=False, now=None):
     now = time.time() if now is None else now
-    expire(r, now)
+    if not practice:
+        expire(r, now)
     t = table(r)
     op = data.get("op")
     if op == "state":
@@ -169,10 +257,16 @@ def move(r, u, data, practice=False, now=None):
         raise MoveError("請先選一位桌主。")
     if op in ("deal", "next", "close", "lock") and t["owner"] != u and not practice:
         raise MoveError("只有桌主可以操作。")
+    if t.get("pending"):
+        if op == "confirm":
+            confirm(r, t, u, data.get("pick"), practice, now)
+            return
+        if not (practice and op == "close"):
+            raise MoveError("本局已發牌，請等大家完成組牌。")
     if not practice and t.get("finished") and now < t.get("show_until", 0):
         raise MoveError("請稍候，正在顯示全桌結果。")
     if op == "close":
-        close(r)
+        close(r, practice)
         return
     if op == "next" and t.get("finished"):
         t.update(finished=False, locked=False)
@@ -187,7 +281,7 @@ def move(r, u, data, practice=False, now=None):
     elif op == "deal":
         if not practice and not t.get("locked"):
             raise MoveError("請先封盤再開牌。")
-        reveal(r, t, practice, now)
+        deal(r, t, practice, now)
     elif op in ("bet", "cancel"):
         if t.get("locked"):
             raise MoveError("已封盤，無法改注。")
@@ -196,7 +290,7 @@ def move(r, u, data, practice=False, now=None):
         else:
             bet(t, u, data)
             if practice:
-                reveal(r, t, True, now)
+                deal(r, t, True, now)
     else:
         raise MoveError("操作已失效。")
     if op in ("next", "deal", "lock") or practice:
@@ -209,6 +303,9 @@ def view(r, u, practice=False, visitors=None):
     mode = t.get("mode")
     finished = t.get("finished", False)
     last = t.get("last", {}) if finished else {}
+    pending = t.get("pending", {})
+    ready = pending.get("ready", {})
+    private = pending.get("cards", {}).get(u)
     bets = last.get("bets", t["bets"])
     changes = last.get("changes", {})
     game = {"tile": "推", "niu": "牛"}.get(mode)
@@ -223,7 +320,7 @@ def view(r, u, practice=False, visitors=None):
                 ring.append(uid)
     # Turn indices link hands to seats without revealing IDs or relying on names.
     hands = last.get("hands", {})
-    sequence = [*bets, host] if hands else []
+    sequence = [*bets, host] if hands or pending else []
     seats = []
     for uid in dict.fromkeys([*ring, *t["net"]]):
         seats.append(
@@ -233,6 +330,7 @@ def view(r, u, practice=False, visitors=None):
                 "host": uid == host,
                 "photo": visitors.get(uid) if uid in ring else None,
                 "seated": uid in ring,
+                "ready": uid in ready,
                 "turn": sequence.index(uid) if uid in sequence else None,
                 "bet": bets.get(uid),
                 "delta": changes.get(uid),
@@ -256,7 +354,11 @@ def view(r, u, practice=False, visitors=None):
         "stake": sum(v for _, v in bets.values()),
         "mine": bets.get(u),
         "seats": seats,
-        "hands": [hands[uid] for uid in sequence],
+        "hands": [hands[uid] for uid in sequence] if hands else [],
+        "deal": pending.get("deal"),
+        "deadline": pending.get("deadline"),
+        "private": hand("牛", "", private, "")["cards"] if private else [],
+        "pick": ready.get(u),
         "reveal": last.get("reveal"),
         "title": last.get("title"),
         "delta": changes.get(u),

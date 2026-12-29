@@ -117,7 +117,7 @@ def invitation(code, basic):
             if basic
             else "請私訊機器人下方指令領取入場券。",
             f"入桌 {code}",
-            "邀請有效 30 分鐘。限本群成員，群組點數每局自動入帳。單人試玩不入帳。",
+            "邀請有效 30 分鐘。限本群成員，每局輸贏自動記入群組公帳。單人試玩不入帳。",
         ],
         buttons,
     )
@@ -147,7 +147,7 @@ def command(db, c, r, now):
             text(
                 "網頁牌桌已開放。"
                 if r["web_on"]
-                else "已關閉網頁牌桌。未開的注已取消，已結算點數保留。"
+                else "已關閉網頁牌桌。未發牌的注已取消，已發牌的局結算入帳。"
             )
         ]
     if cmd == "遊戲廳":
@@ -316,6 +316,7 @@ def register(app, storage):
                 return
             if op == "state" and (
                 "club" not in r
+                or casino.due(r["club"], now)
                 or r["club"].get("until", now + 1) <= now
                 or row.get("seen", 0) <= now - 45
             ):

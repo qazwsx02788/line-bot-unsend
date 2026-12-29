@@ -5,6 +5,8 @@ import subprocess
 import pytest
 
 import app
+import casino
+import club
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is optional")
@@ -30,6 +32,10 @@ def test_frontend_with_api_fixtures():
         call("open", mode=mode)
         call("bet", amount=50)
         if mode == "niu":
+            cards = club.demos[token][1]["club"]["pending"]["cards"]["me"]
+            pick = next(iter(casino.combinations(cards)), [])
+            call("confirm", pick=pick)
+            records[-1]["pick"] = pick
             call("next")
         call("close")
     call("roll")

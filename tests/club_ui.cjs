@@ -26,12 +26,13 @@ for(const m of html.matchAll(/ data-([a-z]+)="([^"]+)"/g))(selectors['[data-'+m[
 const document={getElementById:k=>ids.get(k),createElement:()=>new Node(),querySelector:()=>new Node(),querySelectorAll:q=>selectors[q],addEventListener(){}};
 const recordings=JSON.parse(fs.readFileSync(0,'utf8'));
 const calls=[],audio=[];
-const context={document,location:{hash:'',search:''},URLSearchParams,window:{innerWidth:390,matchMedia:()=>({matches:false})},AbortController,setTimeout,clearTimeout,console,
+const context={document,location:{hash:'',search:''},URLSearchParams,window:{innerWidth:390,matchMedia:()=>({matches:false})},AbortController,setTimeout,clearTimeout,clearInterval,console,
  Date:{now:()=>now},Image:class{naturalWidth=150},audio,
  requestAnimationFrame:fn=>{frames.set(++id,fn);return id},cancelAnimationFrame:k=>frames.delete(k),
 fetch:async(path,opts)=>{
  const input=JSON.parse(opts.body);calls.push(input);
  const next=recordings.shift();assert.equal(input.op,next.op);
+ if(input.op==='confirm')assert.deepEqual(input.pick,next.pick);
  if(next.state.reveal)now=next.state.reveal.start-350;
  return {ok:true,json:async()=>({token:"demo-this",state:next.state})}
 }};
@@ -53,8 +54,8 @@ function checkTurns(){
   assert.ok(get('verdict').textContent.includes(s.hands[i].title));
   assert.equal(get('more').children.length,0);
   for(const row of get('rows').children)assert.equal(row.children[2].textContent,'—');
-  const back=s.mode==='tile'?'jade':'back';
-  assert.equal(drawn.filter(x=>x.endsWith('/'+back+'.png')).length,(4-i)*s.hands[0].cards.length);
+  if(s.mode==='niu')assert.equal(drawn.filter(x=>x.endsWith('/back.png')).length,(4-i)*5);
+  else assert.ok(!drawn.some(x=>x.endsWith('/jade.png')));
  }
  assert.equal(get('more').children.length,5);
  assert.equal(get('primary').disabled,false);
@@ -63,23 +64,44 @@ setImmediate(async()=>{
  vm.runInNewContext(`started=true;sounds.tile='tile';sounds.deal='deal';sounds.dice='dice';
    audioCtx={currentTime:0,createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){}}),
     createBufferSource:()=>({connect(){},start(){audio.push(this.buffer)}})}`,context);
- assert.equal(get('primary').textContent,'下注並開牌');
+ assert.equal(get('primary').textContent,'下注並發牌');
  assert.match(get('counter').textContent,/52/);
  assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','dice']);
  selectors['[data-chip]'][1].onclick();
  await get('primary').onclick();
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(calls.at(-1).amount,50);
+ const deal=vm.runInNewContext('state.deal',context);
+ function advance(t){
+  now=t;const callbacks=[...frames.values()];frames.clear();callbacks.forEach(f=>f());
+ }
+ advance(deal.start+500);
+ assert.equal(get('rack').hidden,true);
+ assert.equal(get('primary').disabled,true);
+ advance(deal.start+deal.duration+1);
+ assert.equal(get('rack').children.length,5);
+ assert.equal(get('rack').hidden,false);
+ get('rack').children[0].onclick();
+ assert.equal(get('primary').disabled,true);
+ get('secondary').onclick();
+ for(const i of recordings[0].pick)get('rack').children[i].onclick();
+ assert.equal(get('primary').disabled,false);
+ await get('primary').onclick();
+ assert.equal(get('rack').hidden,true);
  checkTurns();
+ assert.match(get('verdict').textContent,/\$/);
  assert.equal(get('primary').textContent,'下一局');
  assert.equal(get('rows').children.length,5);
  await get('primary').onclick();
+ assert.equal(get('primary').textContent,'收牌中…');
+ advance(now+1000);
+ assert.equal(get('primary').textContent,'下注並發牌');
  for(const b of selectors['[data-mode]'].slice(1)){
     await b.onclick();
     assert.equal(get('primary').textContent,b.dataset.mode==='dice'?'擲骰子':'下注並開牌');
     await get('primary').onclick();await new Promise(resolve=>setImmediate(resolve));
     if(b.dataset.mode==='tile')checkTurns();
-    assert.match(get('verdict').textContent,/點/);
+    assert.match(get('verdict').textContent,b.dataset.mode==='tile'?/\$/:/點/);
  }
  assert.deepEqual(recordings,[]);console.log('Practice UI logic passed');
 });

@@ -88,6 +88,10 @@ def test_other_games_share_decks(mode, game):
             {"op": op, "mode": mode, "id": t["id"], "round": t["round"], "amount": 100},
         )
     v = casino.view(r, "B")
+    if mode == "niu":
+        assert v["private"] and not v["hands"]
+        casino.expire(r, v["deadline"] / 1000 + 1)
+        v = casino.view(r, "B")
     assert (
         len(v["hands"]) == 2
         and v["left"] == games.TOTAL[game] - games.HAND_SIZE[game] * 2
@@ -133,6 +137,12 @@ def test_full_ring_seating_and_reconnect(mode, limit, left):
     assert not casino.view(r, host)["hands"]
     act(host, "deal")
     first = casino.view(r, host)
+    if mode == "niu":
+        assert not first["hands"]
+        assert len(first["private"]) == 5
+        assert not casino.view(r, "guest")["private"]
+        casino.expire(r, first["deadline"] / 1000 + 1)
+        first = casino.view(r, host)
     assert first["left"] == left
     assert (
         first["waitUntil"] * 1000
@@ -151,3 +161,59 @@ def test_full_ring_seating_and_reconnect(mode, limit, left):
     again = casino.view(r, ids[-1])
     assert len([p for p in again["seats"] if p["seated"]]) == 2
     assert not again["reveal"] and not again["hands"]
+
+
+def test_private_cards_and_confirmation():
+    r = room()
+    r["names"] = {"A": "莊", "B": "閒"}
+
+    def move(uid, op, **extra):
+        t = casino.table(r)
+        casino.move(
+            r, uid, {"op": op, "id": t["id"], "round": t["round"], **extra}, now=100
+        )
+
+    move("A", "open", mode="niu")
+    move("B", "bet", amount=100)
+    move("A", "lock")
+    # B gets 1, 5, 4, 7, 2 (牛9); A gets 1, 1, 1, 2, 2 (無牛).
+    cards = [
+        [1, "♠"],
+        [1, "♥"],
+        [5, "♠"],
+        [1, "♦"],
+        [4, "♠"],
+        [1, "♣"],
+        [7, "♠"],
+        [2, "♦"],
+        [2, "♠"],
+        [2, "♣"],
+    ]
+    r["idle_decks"] = {"牛": {"cards": cards[::-1], "pack": 1}}
+    move("A", "deal")
+    v = casino.view(r, "B")
+    assert not v["finished"] and not v["hands"] and not r["ledger"]
+    assert len(v["private"]) == 5 and v["private"][0] == "sA"
+    assert "hA" not in json.dumps(v)
+    assert "sA" not in json.dumps(casino.view(r, "A"))
+    assert not casino.view(r, "visitor")["private"]
+    for op in ["close", "lock", "deal", "next"]:
+        with pytest.raises(casino.MoveError):
+            move("A", op)
+    for bad in [[], [0, 0, 2], [1, 2, 4], [0, 1, 5], [True, 0, 2], None]:
+        with pytest.raises(casino.MoveError):
+            move("B", "confirm", pick=bad)
+    with pytest.raises(casino.MoveError):
+        move("visitor", "confirm", pick=[])
+    move("B", "confirm", pick=[2, 1, 0])
+    assert casino.view(r, "B")["pick"] == [2, 1, 0]
+    assert casino.view(r, "A")["pick"] is None
+    assert not r["ledger"]
+    with pytest.raises(casino.MoveError):
+        move("B", "confirm", pick=[2, 1, 0])
+    move("A", "confirm", pick=[])
+    done = casino.view(r, "B")
+    assert done["delta"] == 200 and done["hands"][0]["cards"][:3] == ["s4", "s5", "sA"]
+    assert done["left"] == 0 and not done["private"]
+    casino.expire(r, 200)
+    assert len(r["ledger"]) == 1

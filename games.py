@@ -372,7 +372,7 @@ def run(r, u, cmd, arg, admin=False, now=None):
         return finish(r)
     if cmd == "收牌":
         if not busy:
-            return [text("莊家還沒開牌，不會扣任何點數。")]
+            return [text("莊家還沒開牌，不會扣任何金額。")]
         return [settle(r, True)]
     if cmd in ("洗牌", "洗乾淨"):
         if busy:

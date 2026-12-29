@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#100e23">
 <title>聚樂所 · Grand Royale</title>
-<link rel="stylesheet" href="/static/club/royale.css?v=240">
-<script src="/static/club/oval.js?v=240" defer></script>
-<script src="/static/club/table.js?v=240" defer></script>
+<link rel="stylesheet" href="/static/club/royale.css?v=250">
+<script src="/static/club/oval.js?v=250" defer></script>
+<script src="/static/club/table.js?v=250" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -37,7 +37,7 @@
 <section class="rail">
 <div class="felt">
 <div class="ornament">✦</div>
-<canvas id="oval" aria-label="圍桌牌局" role="img"></canvas>
+<div class="surface"><canvas id="oval" aria-label="圍桌牌局" role="img"></canvas><div id="rack" role="group" aria-label="我的五張牌，選三張組牛" hidden></div></div>
 <div id="stage"></div>
 <div id="verdict" aria-live="polite">正在接通牌桌…</div>
 </div>
@@ -45,10 +45,10 @@
 <section class="console">
 <div id="count"></div>
 <div id="stakes" hidden>
-<div class="chips" aria-label="選擇點數">
+<div class="chips" aria-label="選擇金額">
 <button data-chip="10">10</button><button data-chip="50">50</button><button data-chip="100" class="pick">100</button><button data-chip="500">500</button><button data-chip="1000">1K</button>
 </div>
-<label class="stake">下注點數<input inputmode="numeric" maxlength="6" autocomplete="off" id="amount" value="100" aria-label="自訂點數"></label>
+<label class="stake">下注（元）<input inputmode="numeric" maxlength="6" autocomplete="off" id="amount" value="100" aria-label="自訂金額（元）"></label>
 </div>
 <div class="actions"><button id="secondary" class="outline" hidden></button><button id="primary" class="gold" disabled>連線中…</button></div>
 <div id="note"></div>

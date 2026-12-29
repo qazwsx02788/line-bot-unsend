@@ -92,3 +92,17 @@ main{padding:0 10px calc(28px + env(safe-area-inset-bottom))}.sign{height:81px;w
  .seated .actions button{padding:8px 2px;font-size:14px}
  .seated #note{width:100%;margin:7px 0}
 }
+
+.surface{position:relative}
+#rack{display:flex;position:absolute;transform:translate(-50%,-47%);gap:4px;height:70px;align-items:stretch;z-index:1}
+#rack button{height:100%;aspect-ratio:104/154;position:relative;border-radius:9%;box-shadow:0 4px 8px #2e060e77;transition:transform .16s}
+#rack img{height:100%;display:block;pointer-events:none}
+#rack button.chosen{transform:translateY(-14%);outline:2px solid #73ffdb;box-shadow:0 0 11px #49ffe0}
+#rack .chosen:after{content:"✓";position:absolute;right:-3px;top:-4px;display:grid;place-items:center;color:white;background:#087555;border-radius:50%;width:18px;height:18px;font-size:12px;font-weight:bold;border:1px solid #aaffdf}
+#rack button:disabled{opacity:1}
+.seated.arranging #verdict{color:#fff1ba}
+.seated.arranging #count:not(:empty){color:#ffcf80;font-size:13px}
+@media(orientation:landscape) and (max-height:550px){
+ .seated.arranging:not(.packed) #verdict,.seated.arranging:not(.packed) #count:not(:empty){position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-size:12px;margin:0}
+ .seated.arranging #oval{height:clamp(246px,64svh,345px)}
+}

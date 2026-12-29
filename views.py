@@ -206,7 +206,7 @@ def hand(tiles, mode, desc, who, banker=False, tag="", *, stats=None, sound=Fals
     if stats:
         body.append(stats)
     if banker and tag:
-        body.append(label("請在 20 秒內按「我也開牌」。逾時按原押點數判輸。", "xs"))
+        body.append(label("請在 20 秒內按「我也開牌」。逾時按原押金額判輸。", "xs"))
     return panel(
         title,
         who,

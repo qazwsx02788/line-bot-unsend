@@ -36,7 +36,7 @@ from views import text
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 store = Store()
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 club.register(app, lambda: store)
 LINE = "https://api.line.me/v2/bot"
 
