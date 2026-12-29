@@ -28,7 +28,7 @@ def test_frontend_with_api_fixtures():
         records.append({"op": op, "state": res.json["state"]})
 
     call("practice")
-    for mode in ("niu", "tile"):
+    for mode in ("niu", "tile", "half"):
         call("open", mode=mode)
         call("bet", amount=50)
         if mode == "niu":
@@ -37,6 +37,10 @@ def test_frontend_with_api_fixtures():
             call("confirm", pick=pick)
             records[-1]["pick"] = pick
             call("next")
+        if mode == "half":
+            call("hit", seq=records[-1]["state"]["half"]["seq"])
+            if records[-1]["state"]["half"]:
+                call("stand", seq=records[-1]["state"]["half"]["seq"])
         call("close")
     call("roll")
     subprocess.run(

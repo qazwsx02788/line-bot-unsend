@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#100e23">
 <title>聚樂所 · Grand Royale</title>
-<link rel="stylesheet" href="/static/club/royale.css?v=251">
-<script src="/static/club/oval.js?v=251" defer></script>
-<script src="/static/club/table.js?v=251" defer></script>
+<link rel="stylesheet" href="/static/club/royale.css?v=260">
+<script src="/static/club/oval.js?v=260" defer></script>
+<script src="/static/club/table.js?v=260" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -22,7 +22,7 @@
 <header>
 <div class="logo"><svg><use href="#crown"/></svg><div>聚樂所<small>GRAND ROYALE</small></div></div>
 <nav id="tabs" aria-label="遊戲切換">
-<button data-mode="niu" class="on">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="dice">骰子</button>
+<button data-mode="niu" class="on">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="half">十點半</button><button data-mode="dice">骰子</button>
 </nav>
 <div class="tools"><span id="room">連線中</span>
 <button id="audio" aria-label="切換音效"><svg><use href="#sound"/></svg></button>
@@ -47,6 +47,9 @@
 </div>
 </section>
 <section class="console">
+<div id="odds" hidden aria-label="十點半倍率">
+<span>普通 <b>×1</b></span><span>十點半 <b>×2</b></span><span>過五關 <b>×5</b></span><span>五張半 <b>×10</b></span>
+</div>
 <div id="count"></div>
 <div id="stakes" hidden>
 <div class="chips" aria-label="選擇金額">

@@ -95,6 +95,17 @@ main{padding:0 10px calc(28px + env(safe-area-inset-bottom))}.sign{height:81px;w
 }
 
 .surface{position:relative}
+#odds{display:flex;justify-content:space-evenly;gap:4px;align-items:center;flex:1 0 100%;font-size:clamp(11px,3vw,14px);padding:6px 2px;color:#ffefd2;background:linear-gradient(90deg,transparent,#431929ed,#431929ed,transparent);border-block:1px solid #be88445c;margin:5px 0}
+#odds b{color:#ffdc81;font-weight:800}
+#odds span:last-child b{color:#7bffd2}
+@media(orientation:landscape) and (max-height:550px){
+ .seated.playHalf:not(.packed) #verdict,.seated.playHalf:not(.packed) #count:not(:empty){position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-size:12px;margin:0}
+ .seated.playHalf #oval{height:clamp(224px,56svh,315px)}
+ #odds{order:3;font-size:11px;padding:3px;margin:2px 0}
+ .seated.playHalf #note{order:4}
+ nav{gap:2px}nav button{letter-spacing:0;padding:6px 4px}
+}
+@media(min-width:761px) and (max-width:950px){nav{gap:6px}.tools{gap:6px}.logo{font-size:18px;gap:4px}}
 #tally{display:flex;align-items:center;gap:9px;border:1px solid #c69b59;border-radius:20px;background:linear-gradient(#3c2131,#1d1021);padding:4px 13px;color:#ffdc97;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #tally strong{font-size:17px;line-height:1.25}
 #tally small{border-left:1px solid #dbc47a5c;padding-left:8px;font-size:12px}

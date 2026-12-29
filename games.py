@@ -6,8 +6,8 @@ import time
 import ledger
 from views import JADE, RED, box, dice, hand, label, mentions, panel, text, trial
 
-TOTAL = {"推": 40, "牛": 52}
-HAND_SIZE = {"推": 2, "牛": 5}
+TOTAL = {"推": 40, "牛": 52, "半": 52}
+HAND_SIZE = {"推": 2, "牛": 5, "半": 5}
 RNG = secrets.SystemRandom()
 
 
@@ -104,6 +104,7 @@ def inventory(r):
     body = []
     for mode, info in (
         ("牛", "妞妞 · 四種花色各 13 張，無鬼牌"),
+        ("半", "十點半 · 獨立 52 張，無鬼牌"),
         ("推", "推筒子 · 一至九筒、白板各 4 張"),
     ):
         g = (
@@ -116,7 +117,7 @@ def inventory(r):
             body.append(f"尚未發牌 · 共 {TOTAL[mode]} 張")
         else:
             body.append(meter(dict(g, mode=mode), report=True))
-    body.append("莊家開牌時整桌一起發，逾時未翻的牌也算已發。")
+    body.append("十點半按實際要牌張數扣牌。各遊戲發出的牌都算已發。")
     return panel(
         "聚樂所    /    本聊天室",
         "牌數統計",

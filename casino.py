@@ -7,8 +7,10 @@ import time
 import animation
 import games
 import ledger
+import tenhalf
 
-MODES = {"niu": "妞妞", "tile": "推筒子"}
+MODES = {"niu": "妞妞", "tile": "推筒子", "half": "十點半"}
+PACKS = {"niu": "牛", "tile": "推", "half": "半"}
 BOT = "practice-house"
 IDLE = 900
 
@@ -48,7 +50,7 @@ def due(t, now):
 
 def expire(r, now):
     t = r.get("club", {})
-    if due(t, now):
+    if due(t, now) and (t["mode"] != "half" or tenhalf.expire_turns(r, t, now)):
         settle(r, t, False, now)
     if r.get("club", {}).get("until", now + 1) <= now:
         close(r)
@@ -108,7 +110,10 @@ def deal(r, t, practice, now):
     bets = t["bets"]
     if not bets:
         raise MoveError("等玩家下注後再開牌。")
-    game = "推" if mode == "tile" else "牛"
+    if mode == "half":
+        tenhalf.start(r, t, practice, now)
+        return
+    game = PACKS[mode]
     if r.get("game") and r["game"]["mode"] == game:
         raise MoveError("聊天室正在用這副牌，請先在聊天室下莊。")
     pack = games.new(game, host, r)
@@ -144,7 +149,7 @@ def deal(r, t, practice, now):
 def settle(r, t, practice, now):
     pending = t.pop("pending")
     host, mode, bets = t["owner"], t["mode"], t["bets"]
-    game = "推" if mode == "tile" else "牛"
+    game = PACKS[mode]
     result = {
         "round": t["round"],
         "hands": {},
@@ -159,10 +164,16 @@ def settle(r, t, practice, now):
             if pick is None:
                 pick = next(iter(combinations(group)), [])
             group = arrange(group, pick)
-        score, desc, mult = games.score(game, group)
+        score, desc, mult = (
+            tenhalf.score(group) if mode == "half" else games.score(game, group)
+        )
         result["hands"][u] = hand(game, name(r, u), group, desc)
         if u == host:
             bank, k = score, mult
+        elif mode == "half":
+            # Player bust loses one stake even when the banker busts too.
+            factor = -1 if score < 0 else mult if score > bank else -k
+            changes[u] = bets[u][1] * factor
         else:
             changes[u] = bets[u][1] * (
                 mult if score > bank else -k if score < bank else 0
@@ -190,7 +201,7 @@ def settle(r, t, practice, now):
 
 
 def capacity(mode):
-    game = "推" if mode == "tile" else "牛"
+    game = PACKS[mode]
     return games.TOTAL[game] // games.HAND_SIZE[game]
 
 
@@ -235,11 +246,11 @@ def move(r, u, data, practice=False, now=None):
         return
     if op == "open":
         mode = data.get("mode")
-        if mode not in ("tile", "niu"):
-            raise MoveError("請選擇妞妞或推筒子。")
+        if not isinstance(mode, str) or mode not in MODES:
+            raise MoveError("請選擇妞妞、十點半或推筒子。")
         if t.get("owner"):
             raise MoveError("這桌已有人坐莊，請重新整理。")
-        if r.get("game") and r["game"]["mode"] == ("推" if mode == "tile" else "牛"):
+        if r.get("game") and r["game"]["mode"] == PACKS[mode]:
             raise MoveError("聊天室正使用這副牌，請先在聊天室下莊。")
         if practice:
             r["names"][BOT] = "電腦莊家"
@@ -258,11 +269,26 @@ def move(r, u, data, practice=False, now=None):
     if op in ("deal", "next", "close", "lock") and t["owner"] != u and not practice:
         raise MoveError("只有桌主可以操作。")
     if t.get("pending"):
-        if op == "confirm":
+        if t["mode"] == "half" and op in ("hit", "stand"):
+            p = t["pending"]
+            if tenhalf.current(t) != u:
+                raise MoveError("還沒輪到你，請等桌面提示。")
+            if type(data.get("seq")) is not int or data["seq"] != p["seq"]:
+                raise MoveError("手牌已更新，請確認最新一張。")
+            tenhalf.step(r, t, op == "hit")
+            if practice:
+                tenhalf.play_bots(r, t)
+            else:
+                p["deadline"] = round(now * 1000) + tenhalf.TURN_MS
+            if tenhalf.current(t) is None:
+                settle(r, t, practice, now)
+            t["until"] = now + IDLE
+            return
+        if op == "confirm" and t["mode"] == "niu":
             confirm(r, t, u, data.get("pick"), practice, now)
             return
         if not (practice and op == "close"):
-            raise MoveError("本局已發牌，請等大家完成組牌。")
+            raise MoveError("本局已發牌，請等大家完成操作。")
     if not practice and t.get("finished") and now < t.get("show_until", 0):
         raise MoveError("請稍候，正在顯示全桌結果。")
     if op == "close":
@@ -308,7 +334,8 @@ def view(r, u, practice=False, visitors=None):
     private = pending.get("cards", {}).get(u)
     bets = last.get("bets", t["bets"])
     changes = last.get("changes", {})
-    game = {"tile": "推", "niu": "牛"}.get(mode)
+    game = PACKS.get(mode)
+    half = mode == "half" and bool(pending)
     stack = r.get("idle_decks", {}).get(game, {})
     size = games.TOTAL.get(game, 0)
     visitors = visitors or {}
@@ -332,6 +359,9 @@ def view(r, u, practice=False, visitors=None):
                 "seated": uid in ring,
                 "ready": uid in ready,
                 "turn": sequence.index(uid) if uid in sequence else None,
+                "up": hand("半", "", pending["cards"][uid][1:], "")["cards"]
+                if half and uid in ring
+                else [],
                 "bet": bets.get(uid),
                 "delta": changes.get(uid),
                 "net": t["net"].get(uid, 0),
@@ -357,6 +387,14 @@ def view(r, u, practice=False, visitors=None):
         "hands": [hands[uid] for uid in sequence] if hands else [],
         "deal": pending.get("deal"),
         "deadline": pending.get("deadline"),
+        "half": {
+            "active": pending["active"],
+            "seq": pending["seq"],
+            "myTurn": tenhalf.current(t) == u,
+            "score": tenhalf.score(private)[1] if private else None,
+        }
+        if half
+        else None,
         "private": hand("牛", "", private, "")["cards"] if private else [],
         "pick": ready.get(u),
         "reveal": last.get("reveal"),

@@ -1,13 +1,14 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const games = {niu:["妞妞","NIU NIU"],tile:["推筒子","TILES"],dice:["骰子","DICE"]};
+const games = {niu:["妞妞","NIU NIU"],tile:["推筒子","TILES"],half:["十點半","TEN AND A HALF"],dice:["骰子","DICE"]};
 const fmt = x => Number(x).toLocaleString("zh-TW",{maximumFractionDigits:2});
 const cash=x=>"$"+fmt(Math.abs(x));
 const signed=x=>(x>0?"+":x<0?"−":"")+cash(x);
 let token="", state=null, mode="niu", busy=false, poll=false, revision=0, lastRoll="", started=false, muted=false, toastTime, timer, audioCtx;
 const sounds={};
 const liveLink=location.hash.includes("ticket=")||location.search.includes("room=")||location.search.includes("liff.");
-const practiceKey="royale.demo", liveKey="royale.visit";
+const halfEntry=new URLSearchParams(location.search).get("game")==="half";
+const practiceKey=halfEntry?"royale.demo.half":"royale.demo", liveKey="royale.visit";
 function node(tag,cls,value){
  const el=document.createElement(tag); if(cls)el.className=cls; if(value!==undefined)el.textContent=value; return el;
 }
@@ -22,6 +23,7 @@ $("hide").onclick=()=>$("modal").close();
 $("helpBtn").onclick=()=>modal("玩法 · "+games[mode][0],({
  niu:"每人五張，A 算 1，J、Q、K 算 10。點選三張湊 10、20 或 30，剩下兩張相加看個位。再點一次可取消。湊不出來按「我沒有牛」。群組發牌後 30 秒未確認會自動組牌。牛牛 3 倍、牛 8 和牛 9 為 2 倍，其他 1 倍。輸家按贏家牌型支付，同分平手。",
  tile:"每人兩張麻將，一到九筒加白板各四張。白板算半點，總點數取除以十的餘數。對子勝散牌，白板對最大。同分平手，勝方得一倍。",
+ half:"52 張，含莊最多 10 人。每人一張暗牌，補牌公開。A 算 1，2 到 10 照牌面，J、Q、K 各半點。閒家依序要牌或停牌，莊家最後。每次有 30 秒，逾時停牌。試玩不限時。\n\n一般比點 1 倍，十點半 2 倍，五張沒爆叫過五關 5 倍，五張正好十點半叫五張半 10 倍。越後面的牌型越大。同牌型比點，同點莊贏。莊閒都按贏家倍率，取一種。閒家爆牌只輸原注，即使莊家也爆。\n\n滿五張或到十點半自動停牌，超過就爆牌。押 $100 過五關勝出贏 $500。",
  dice:"按「擲骰子」全桌同步看結果。擲骰子不記帳。"
 })[mode]+(mode==="dice"?"":"\n\n每局重新下注，封盤前能改注。封盤後從莊家下一位順時針開牌，依下注順序逐家翻牌，莊家最後開。群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩由四位電腦陪玩，不入帳。"));
 function unlock(){
@@ -106,10 +108,11 @@ async function move(op,args={}){
 async function init(){
  try{
  const params=new URLSearchParams(location.search);
+ if(halfEntry)mode="half";
  const key=new URLSearchParams(location.hash.slice(1)).get("ticket");
  const fromLive=liveLink||params.has("live");
  if(key){
-  history.replaceState(null,"","/club?live=1");
+  history.replaceState(null,"","/club?live=1"+(halfEntry?"&game=half":""));
   state=await api("ticket",{key});
  }else if(liveLink){
   const cfg=await (await fetch("/club/config")).json();
@@ -118,13 +121,14 @@ async function init(){
   await window.liff.init({liffId:cfg.liff});
   if(!window.liff.isLoggedIn()){window.liff.login({redirectUri:location.href});return}
   state=await api("liff",{code:new URL(location.href).searchParams.get("room"),token:window.liff.getIDToken()});
-  history.replaceState(null,"","/club?live=1");
+  history.replaceState(null,"","/club?live=1"+(halfEntry?"&game=half":""));
  }else{
   token=read(fromLive?liveKey:practiceKey)||"";
   if(token){try{state=await api("state")}catch{token=""}}
   if(!state&&fromLive)throw new Error("連線已結束，請重新領票。");
   if(!state)state=await api("practice");
  }
+ if(state.practice&&halfEntry&&state.mode&&state.mode!=="half")state=await api("practice");
  if(state.practice&&!state.mode)state=await api("open",{mode});
  if(!state.practice){timer=setInterval(sync,1800);document.addEventListener("visibilitychange",sync)}
  render()
@@ -136,7 +140,7 @@ function button(id,title,fn,disabled=false){
 function faceName(v){return v[0]==="m"?(v[1]==="0"?"白板":v[1]+"筒"):({h:"♥",c:"♣",d:"♦",s:"♠"})[v[0]]+v[1].replace("T","10")}
 let serverOffset=0,animationId=0,lastSound="",nextTimer;
 function clockNow(){return Date.now()+serverOffset}
-let selection=[],selectionKey="",displayed=null,collect=null,countdown;
+let selection=[],selectionKey="",displayed=null,collect=null,countdown,drawEffect=null;
 function point(face){return Math.min(10," A23456789TJQK".indexOf(face[1]))}
 function pickCards(s){
  const key=s.id+"-"+s.number;
@@ -179,6 +183,21 @@ function pickCards(s){
  refresh()
 }
 function arranging(s){
+ if(s.half){
+  const h=s.half,who=s.seats.find(p=>p.turn===h.active);
+  const action=op=>move(op,{seq:h.seq});
+  $("verdict").textContent=h.score?"你的牌　"+s.private.map(faceName).join(" ")+"　·　"+h.score:"本局旁觀";
+  if(h.myTurn){
+   button("primary","要牌",()=>action("hit"));
+   button("secondary","停牌",()=>action("stand"))
+  }else button("primary","等 "+who.name+" 決定",null,true);
+  const tick=()=>{
+   const seconds=Oval.clock(s,clockNow()).remaining;
+   $("count").textContent=(h.myTurn?"輪到你":"輪到 "+who.name)+(seconds==null?"　·　試玩不限時":"　·　"+seconds+" 秒後停牌")
+  };
+  tick();if(s.deadline)countdown=setInterval(tick,500);
+  return
+ }
  if(s.private.length)pickCards(s);
  else{$("verdict").textContent="本局旁觀";button("primary","等待組牌",null,true)}
  const remaining=()=>{
@@ -204,15 +223,29 @@ function stage(s,dice){
   return false
  }
  old.replaceChildren();
- if(displayed?.finished&&displayed.mode==="niu"&&displayed.id===s.id&&!s.finished&&!s.deal){
+ if(displayed?.finished&&displayed.mode!=="tile"&&displayed.id===s.id&&!s.finished&&!s.deal){
   collect={old:displayed,start:clockNow()};
   play("deal",true)
+ }
+ drawEffect=null;
+ if(displayed?.half&&s.id===displayed.id&&s.number===displayed.number){
+  const turn=displayed.half.active;
+  const previous=displayed.seats.find(p=>p.turn===turn);
+  const current=s.seats.find(p=>p.turn===turn);
+  const count=s.finished?s.hands[turn].cards.length:current.up.length+1;
+  if(count>previous.up.length+1){
+   drawEffect={turn,start:clockNow()};
+   if(!document.hidden)play("deal",true)
+  }
  }
  displayed=s;
  if(collect&&(collect.old.id!==s.id||s.deal||s.finished))collect=null;
  const tick=()=>{
   if(state!==s)return false;
   const now=clockNow(),frame=Oval.clock(s,now);
+  if(drawEffect&&now-drawEffect.start<350){
+   frame.hit={turn:drawEffect.turn,progress:Math.max(0,(now-drawEffect.start)/350)}
+  }
   if(collect){
    const progress=(now-collect.start)/950;
    if(progress<1){
@@ -223,7 +256,10 @@ function stage(s,dice){
   }
   if(!collect){
    Oval.update(s,mode,frame);
-   if(!frame.playing&&frame.dealing>=1)return false;
+   if(!frame.playing&&frame.dealing>=1){
+    if(frame.hit)animationId=requestAnimationFrame(tick);
+    return false
+   }
    const dealing=frame.dealing<1;
    const key=s.id+"-"+s.number+"-"+(dealing?"deal":frame.turn);
    if(dealing)$("verdict").textContent=frame.dealing<0?"已封盤，準備發牌":"正在依序發牌…";
@@ -274,6 +310,8 @@ function render(){
  const dice=mode==="dice",open=!!s.mode,done=s.finished;
  const canBet=open&&!s.host&&!s.locked&&!done;
  $("hall").classList.toggle("arranging",!!s.deal);
+ $("hall").classList.toggle("playHalf",mode==="half");
+ $("odds").hidden=mode!=="half";
  $("room").textContent=s.practice?"單人試玩":"群組連線";
  $("gameName").textContent=games[mode][0];$("english").textContent=games[mode][1].split("").join(" ");
  $("house").textContent=dice?"自由擲骰":(s.banker?"坐莊  ·  "+s.banker:"等待坐莊");
@@ -305,7 +343,7 @@ function render(){
   button("primary",s.practice||s.host?"下一局":"等待桌主開下一局",()=>move("next"),!s.practice&&(!s.host||wait>0))
  }
  else if(s.host){
-  button("primary",s.locked?(mode==="niu"?"發牌":"開牌結算"):"封盤",()=>move(s.locked?"deal":"lock"),!s.bets);
+  button("primary",s.locked?(mode!=="tile"?"發牌":"開牌結算"):"封盤",()=>move(s.locked?"deal":"lock"),!s.bets);
   if(s.locked)button("secondary","重新開放",()=>move("lock"))
  }else if(s.locked)button("primary","等待桌主開牌",null,true);
  else{
@@ -313,10 +351,10 @@ function render(){
    if(!/^[1-9][0-9]{0,5}$/.test($("amount").value))return toast("請填入 1 到 999999 元");
    move("bet",{amount:Number($("amount").value)})
   };
-  button("primary",s.practice?(mode==="niu"?"下注並發牌":"下注並開牌"):s.mine?"確認改注":"確認下注",submit);
+  button("primary",s.practice?(mode!=="tile"?"下注並發牌":"下注並開牌"):s.mine?"確認改注":"確認下注",submit);
   if(s.mine)button("secondary","退注",()=>move("cancel"))
  }
- $("note").textContent=dice?"自由擲骰，不影響牌桌帳目。":mode==="niu"?"牛牛 3 倍，牛 8、牛 9 為 2 倍，同分平手。":"對子勝散牌，白板對最大。";
+ $("note").textContent=dice?"自由擲骰，不影響牌桌帳目。":mode==="half"?"J、Q、K 各半點。五張沒爆是過五關，五張剛好 10.5 是五張半。同點莊贏，閒家爆牌只輸原注。":mode==="niu"?"牛牛 3 倍，牛 8、牛 9 為 2 倍，同分平手。":"對子勝散牌，白板對最大。";
  if(!s.practice&&!started&&open&&!s.host&&!done) $("note").textContent+=" 點選籌碼即可啟用音效。";
  if(s.practice&&!dice)$("note").textContent+="　電腦陪玩，試玩不記帳。";
  $("people").hidden=dice||!s.seats.length;

@@ -94,7 +94,7 @@ def prepare(db, c):
             c["member"] = member(row["gid"], c["uid"])
 
 
-def invitation(code, basic):
+def invitation(code, basic, half=False):
     buttons = []
     if LIFF:
         buttons.append(("進入牌桌", f"https://liff.line.me/{LIFF}/?room={code}"))
@@ -108,10 +108,10 @@ def invitation(code, basic):
                 + quote("入桌 " + code),
             )
         )
-    buttons.append(("單人試玩", PREVIEW))
+    buttons.append(("單人試玩", PREVIEW + ("?game=half" if half else "")))
     return panel(
         "聚樂所    /    GRAND ROYALE",
-        "妞妞・推筒子・骰子",
+        "十點半 · 過五關" if half else "妞妞・推筒子・十點半・骰子",
         [
             "點「私訊入桌」，送出預填訊息，領取自己的入場券。"
             if basic
@@ -123,7 +123,7 @@ def invitation(code, basic):
     )
 
 
-def ticket_card(raw):
+def ticket_card(raw, half=False):
     return panel(
         "聚樂所    /    個人入場券",
         "準備入桌",
@@ -131,7 +131,7 @@ def ticket_card(raw):
             "這張票只能使用一次，5 分鐘內有效。請勿轉傳。",
             "進場後點籌碼或坐莊，後續翻牌會自動播放音效。",
         ],
-        [("進入牌桌", PREVIEW + "#ticket=" + raw)],
+        [("進入牌桌", PREVIEW + ("?game=half" if half else "") + "#ticket=" + raw)],
     )
 
 
@@ -151,24 +151,31 @@ def command(db, c, r, now):
             )
         ]
     if cmd == "遊戲廳":
+        half = c.get("arg") == "half"
         if c["kind"] != "group":
             return [
                 panel(
                     "聚樂所    /    GRAND ROYALE",
                     "單人試玩",
                     ["多人請在群組輸入「遊戲廳」，再用個人入場券加入。"],
-                    [("開始試玩", PREVIEW)],
+                    [("開始試玩", PREVIEW + ("?game=half" if half else ""))],
                 )
             ]
         if not enabled(r):
             return [text("網頁牌桌已關閉，請擁有者輸入「網頁開」。")]
         invites = db.setdefault("invites", {})
         code = next(
-            (k for k, v in invites.items() if v["gid"] == gid and v["exp"] > now + 120),
+            (
+                k
+                for k, v in invites.items()
+                if v["gid"] == gid
+                and v.get("half", False) == half
+                and v["exp"] > now + 120
+            ),
             secrets.token_hex(6),
         )
-        invites[code] = {"gid": gid, "exp": now + 1800}
-        return [invitation(code, c.get("basic"))]
+        invites[code] = {"gid": gid, "exp": now + 1800, "half": half}
+        return [invitation(code, c.get("basic"), half)]
     if c["kind"] != "user":
         return [text("請用自己的 LINE 私訊機器人領票。群組打「遊戲廳」可以取得入口。")]
     row = db.get("invites", {}).get(c["arg"].strip().lower())
@@ -185,7 +192,7 @@ def command(db, c, r, now):
         "exp": now + 300,
         "photo": photo,
     }
-    return [ticket_card(raw)]
+    return [ticket_card(raw, row.get("half", False))]
 
 
 def group_view(db, gid, uid, now):

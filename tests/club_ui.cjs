@@ -59,6 +59,7 @@ function checkTurns(){
   for(const row of get('netRows').children)assert.equal(row.children[2].textContent,'$0');
   for(const row of get('rows').children)assert.equal(row.children[2].textContent,'—');
   if(s.mode==='niu')assert.equal(drawn.filter(x=>x.endsWith('/back.png')).length,(4-i)*5);
+  else if(s.mode==="half")assert.equal(drawn.filter(x=>x.endsWith('/back.png')).length,s.seats.filter(p=>!p.me&&p.turn>i).length);
   else assert.ok(!drawn.some(x=>x.endsWith('/jade.png')));
  }
  assert.equal(get('more').children.length,5);
@@ -73,7 +74,7 @@ setImmediate(async()=>{
     createBufferSource:()=>({connect(){},start(){audio.push(this.buffer)}})}`,context);
  assert.equal(get('primary').textContent,'下注並發牌');
  assert.match(get('counter').textContent,/52/);
- assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','dice']);
+ assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','half','dice']);
  selectors['[data-chip]'][1].onclick();
  await get('primary').onclick();
  await new Promise(resolve=>setImmediate(resolve));
@@ -113,6 +114,19 @@ setImmediate(async()=>{
     assert.equal(get('totals').open,false);
     assert.equal(get('tally').hidden,b.dataset.mode==='dice');
     assert.equal(get('myNet').textContent,'$0');
+    if(b.dataset.mode==="half"){
+     assert.equal(get('primary').textContent,"下注並發牌");
+     assert.equal(get('odds').hidden,false);
+     await get("primary").onclick();await new Promise(resolve=>setImmediate(resolve));
+     const halfDeal=vm.runInNewContext('state.deal',context);
+     advance(halfDeal.start+halfDeal.duration+1);
+     assert.equal(get('primary').textContent,'要牌');
+     assert.equal(get('secondary').textContent,'停牌');
+     await get('primary').onclick();
+     if(vm.runInNewContext('state.half',context))await get('secondary').onclick();
+     checkTurns();
+     continue
+    }
     assert.equal(get('primary').textContent,b.dataset.mode==='dice'?'擲骰子':'下注並開牌');
     await get('primary').onclick();await new Promise(resolve=>setImmediate(resolve));
     if(b.dataset.mode==='tile')checkTurns();

@@ -639,4 +639,14 @@ def test_retired_game_absent(chat):
         assert "百家樂" not in dump(view)
     html = chat.client.get("/club").get_data(as_text=True)
     assert "百家樂" not in html and "baccarat" not in html
-    assert html.count("data-mode=") == 3
+    assert html.count("data-mode=") == 4
+
+
+def test_half_invite(chat, monkeypatch):
+    monkeypatch.setattr(club, "bot_id", lambda: "@fixture")
+    monkeypatch.setattr(club, "member", lambda gid, uid: ("玩家", None))
+    chat("開通")
+    assert "game=half" in dump(chat("10點半"))
+    assert "game=half" in dump(chat("十點半", gid=None))
+    code = next(iter(bot.store.read()["invites"]))
+    assert "?game=half#ticket=" in dump(chat("入桌 " + code, A, None))

@@ -158,8 +158,9 @@ const Oval = (() => {
   const j=i*frame.count+p.turn;
   const collecting=frame.collect!=null;
   let t=collecting?frame.collect:frame.dealing;
-  const order=collecting?frame.count*5-1-j:j;
-  t=clamp(0,(t-.78*order/(frame.count*5-1))/.22,1);
+  const last=frame.count*frame.cardsPerSeat-1;
+  const order=collecting?last-j:j;
+  t=clamp(0,(t-.78*order/Math.max(1,last))/.22,1);
   if(collecting)t=1-t;
   if(t<=0)return false;
   if(reduced)t=1;
@@ -175,7 +176,8 @@ const Oval = (() => {
   const {player:p,x,y,width:w,height:h,base}=spot;
   const tile=s.mode==="tile", hand=s.hands[p.turn], on=p.turn===frame.turn&&!!hand;
   const elapsed=hand?frame.progress-p.turn:-1;
-  const active=on&&frame.playing,shown=elapsed>=.78&&frame.collect==null;
+  const half=s.mode==="half",acting=s.half&&frame.dealing>=1&&s.half.active===p.turn;
+  const active=acting||on&&frame.playing,shown=elapsed>=.78&&frame.collect==null;
   const flat=h<76&&tile&&w>164;
   const wide=base&&w>390&&h>66;
   const badge=Math.min(56,w*.38,Math.max(33,h*(flat?.68:.36)));
@@ -196,7 +198,8 @@ const Oval = (() => {
   const txW=plateW-badge-12;
   const settled=s.finished&&!frame.playing&&p.delta!=null;
   const waiting=s.deal&&frame.dealing>=1;
-  const sub=settled?(triple?"本局 ":"")+signed(p.delta):waiting?(p.ready?"已組好":"組牌中"):p.bet?money(p.bet[1]):p.host?"坐莊":s.banker?"待下注":"已入座";
+  const action=half?(acting?"要牌中":p.ready?"已停牌":"等待中"):(p.ready?"已組好":"組牌中");
+  const sub=settled?(triple?"本局 ":"")+signed(p.delta):waiting?action:p.bet?money(p.bet[1]):p.host?"坐莊":s.banker?"待下注":"已入座";
   c.save();
   c.shadowBlur=active?15:4;c.shadowColor=active?"#fffe92":"#220617bb";c.shadowOffsetY=active?0:2;
   box(c,left,py-a,plateW,a*2,a,grad(c,py-a,a*2,active?["#9c4110","#51120e"]:["#412026","#180e19"]),active?"#fff6a5":"#d69b4c",active?2:1);
@@ -232,45 +235,52 @@ const Oval = (() => {
    disc(c,bx,by,radius,"#c11921","#ffdf70",1.8);
    label(c,"莊",bx,by,radius*1.4,"#fff2a5",radius*1.6,900)
   }
-  const count=tile?2:5;
+  const count=tile?2:half?(hand?.cards.length??(frame.dealing<1?1:1+p.up.length)):5;
   const spacing=tile?1.12:base?.68:.477;
   if(!tile&&!s.deal&&!s.finished){c.restore();return}
-  if(!tile&&s.deal&&frame.dealing>=1&&p.me&&s.private.length){
+  if(!tile&&!half&&s.deal&&frame.dealing>=1&&p.me&&s.private.length){
    frame.rack={x:cx,y:cy,height:Math.min(ch*1.08,(wide?area:w)/3.68)};
    c.restore();return
   }
   for(let i=0;i<count;i++){
    const pos=i-(count-1)/2;
-   const t=clamp(0,(elapsed-.38*i/(count-1))/.38,1);
+   const t=clamp(0,(elapsed-.38*i/Math.max(1,count-1))/.38,1);
    const face=reduced?shown:t>=.5;
    const flip=reduced?1:Math.cos(Math.PI*t);
-   const key=face?hand.cards[i]:tile?"jade":"back";
+   const exposed=half&&frame.dealing>=1&&(!hand||i>0||p.me);
+   const key=exposed?(hand?hand.cards[i]:p.me?s.private[i]:p.up[i-1]||"back"):face?hand.cards[i]:tile?"jade":"back";
    const art=tile?null:image(key);
    c.save();
    const targetX=cx+pos*cw*spacing,targetY=cy+Math.abs(pos)*ch*.026;
    const angle=pos*(tile?.015:base?.091:.059);
    if(!tile&&(frame.dealing<1||frame.collect!=null)){
     if(!flight(c,frame,p,i,targetX,targetY,angle,cw,ch,reduced)){c.restore();continue}
+   }else if(!reduced&&frame.hit&&frame.hit.turn===p.turn&&i===count-1){
+    const t=frame.hit.progress,u=1-(1-t)**3;
+    c.translate(frame.x+(targetX-frame.x)*u,frame.y+(targetY-frame.y)*u-ch*.32*Math.sin(t*Math.PI));
+    c.rotate(angle*u-.28*(1-u));c.scale(.62+.38*u,.62+.38*u)
    }else{
-    c.translate(targetX,targetY-(reduced?0:ch*.11*Math.sin(t*Math.PI)));
+    c.translate(targetX,targetY-(reduced||exposed?0:ch*.11*Math.sin(t*Math.PI)));
     c.rotate(angle)
    }
-   c.scale(Math.max(.025,Math.abs(flip)),1);
+   c.scale(exposed?1:Math.max(.025,Math.abs(flip)),1);
    c.shadowColor="#29091696";c.shadowOffsetY=ch*.04;c.shadowBlur=ch*.06;
    if(tile)mahjong(c,cw,ch,face?key:null);
    else if(art)c.drawImage(art,-cw/2,-ch/2,cw,ch);
    else{
     box(c,-cw/2,-ch/2,cw,ch,cw*.1,face?"#fff9de":"#801124","#ffe394");
     c.shadowBlur=c.shadowOffsetY=0;
-    label(c,face?faceName(key):"♦",face?-cw*.26:0,face?-ch*.32:0,cw*.34,face?"#6b1123":"#fbcb76",cw*.8)
+    const visible=key!=="back";
+    label(c,visible?faceName(key):"♦",visible?-cw*.26:0,visible?-ch*.32:0,cw*.34,visible?"#6b1123":"#fbcb76",cw*.8)
    }
    c.restore()
   }
-  if(shown){
+  if(shown||half&&p.me&&frame.dealing>=1&&frame.collect==null&&(s.half||hand)){
+   const score=hand?hand.score:s.half.score;
    const sy=cy+ch*(tile?.46:.36),fs=clamp(10,ch*.24,19);
-   const sw=Math.min(area*.94,Math.max(3,hand.score.length+1)*fs);
+   const sw=Math.min(area*.94,Math.max(3,score.length+1)*fs);
    box(c,cx-sw*.5,sy-fs*.69,sw,fs*1.4,fs*.36,grad(c,sy-fs,fs*2,["#772216","#330a16"]),"#ffc454",1.2);
-   label(c,hand.score,cx,sy,fs,"#ffec9c",sw-4,900)
+   label(c,score,cx,sy,fs,"#ffec9c",sw-4,900)
   }
   c.restore()
  }
@@ -279,6 +289,7 @@ const Oval = (() => {
   if(frame.collect!=null)return "收牌中";
   if(s.deal){
    if(frame.dealing<1)return "發牌中";
+   if(s.half)return s.half.myTurn?"輪到你":s.seats.find(p=>p.turn===s.half.active).name+" 操作";
    const ready=s.seats.filter(p=>p.seated&&p.ready).length;
    return "組牌 "+ready+" / "+(s.bets+1)
   }
@@ -292,7 +303,8 @@ const Oval = (() => {
   const {spots,midY:y,midW,midH}=layout(w,h,ring);
   const x=w/2, fs=Math.min(midW*.176,midH*.23,38);
   const ribbon=Math.min(w*.36,midW,295);
-  if(mode!=="niu"||s.finished&&frame.collect==null||s.deal&&frame.dealing>=1){
+  const stack=mode!=="tile"&&(frame.dealing<1||frame.collect!=null||!s.deal&&!s.finished);
+  if(!stack){
   c.save();
   c.translate(x,y-fs*1.26);
   c.scale(fs/28,fs/28);
@@ -300,11 +312,10 @@ const Oval = (() => {
   c.moveTo(-17,-10);c.lineTo(-7,-3);c.lineTo(0,-15);c.lineTo(7,-3);c.lineTo(17,-10);
   c.lineTo(12,4);c.lineTo(-12,4);c.closePath();c.fill();
   c.fillRect(-12,6,24,2);c.restore();
-  label(c,mode==="tile"?"推 筒 子":"妞 妞",x,y-fs*.32,fs,"#753509ca",midW*.86,900);
+  label(c,mode==="tile"?"推 筒 子":mode==="half"?"十 點 半":"妞 妞",x,y-fs*.32,fs,"#753509ca",midW*.86,900);
   }
   const message=status(s,frame);
   const size=clamp(11,ribbon*.092,21);
-  const stack=mode==="niu"&&(frame.dealing<1||frame.collect!=null||!s.deal&&!s.finished);
   const Y=y+fs*(stack?1.16:.85);
   const g=c.createLinearGradient(x-ribbon/2,0,x+ribbon/2,0);
   ["#47121a00","#581c12f0","#340d16","#581c12f0","#47121a00"].forEach((v,i)=>g.addColorStop(i/4,v));
@@ -315,7 +326,8 @@ const Oval = (() => {
    label(c,(frame.turn+1)+"  /  "+count,x,Y+size*1.65,size*.85,"#622513",ribbon)
   }
   frame.x=x;frame.y=y-fs*.65;frame.count=ring.length;frame.rack=null;
-  if(mode==="niu"&&(frame.dealing<1||frame.collect!=null||!s.deal&&!s.finished)){
+  frame.cardsPerSeat=mode==="half"&&frame.collect==null?1:5;
+  if(stack){
    const back=image("back");
    if(back){
     const ch=Math.min(74,midH*.47,midW*.63);
@@ -362,7 +374,11 @@ const Oval = (() => {
  function update(s,mode,current){
   if(model!==s){
    for(const k of images.keys())if(k.startsWith("https://")&&!s?.seats.some(p=>p.photo===k))images.delete(k);
-   if(s?.mode==="niu"){for(const h of s.hands)h.cards.forEach(getImage);s.private.forEach(getImage)}
+   if(s?.mode==="niu"||s?.mode==="half"){
+    for(const h of s.hands)h.cards.forEach(getImage);
+    for(const p of s.seats)p.up.forEach(getImage);
+    s.private.forEach(getImage)
+   }
   }
   model=s;game=mode;frame=current;
   if(!request)draw()
