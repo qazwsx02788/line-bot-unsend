@@ -116,17 +116,6 @@ def inventory(r):
             body.append(f"尚未發牌 · 共 {TOTAL[mode]} 張")
         else:
             body.append(meter(dict(g, mode=mode), report=True))
-    shoe = r.get("shoe")
-    body.append(label("百家樂 · 8 副撲克牌共 416 張", "sm", JADE, True))
-    if shoe:
-        left, burn = len(shoe["cards"]), shoe["burn"]
-        body.append(
-            f"第 {shoe['pack']} 靴 · 燒 {burn} 張 · 已發 {416 - left - burn} 張 · 剩 {left} 張"
-        )
-        if left <= 14:
-            body.append("準備換靴" if shoe.get("ended") else "下一局是本靴最後一局")
-    else:
-        body.append("尚未開靴")
     body.append("莊家開牌時整桌一起發，逾時未翻的牌也算已發。")
     return panel(
         "聚樂所    /    本聊天室",

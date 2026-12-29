@@ -106,7 +106,7 @@ def invitation(code, basic):
     buttons.append(("單人試玩", PREVIEW))
     return panel(
         "聚樂所    /    GRAND ROYALE",
-        "百家樂・妞妞・推筒子",
+        "妞妞・推筒子・骰子",
         [
             "點「私訊入桌」，送出預填訊息，領取自己的入場券。"
             if basic
@@ -151,7 +151,7 @@ def command(db, c, r, now):
                 panel(
                     "聚樂所    /    GRAND ROYALE",
                     "單人試玩",
-                    ["多人請在群組輸入「百家樂」，再用個人入場券加入。"],
+                    ["多人請在群組輸入「遊戲廳」，再用個人入場券加入。"],
                     [("開始試玩", PREVIEW)],
                 )
             ]
@@ -165,10 +165,10 @@ def command(db, c, r, now):
         invites[code] = {"gid": gid, "exp": now + 1800}
         return [invitation(code, c.get("basic"))]
     if c["kind"] != "user":
-        return [text("請用自己的 LINE 私訊機器人領票。群組打「百家樂」可以取得入口。")]
+        return [text("請用自己的 LINE 私訊機器人領票。群組打「遊戲廳」可以取得入口。")]
     row = db.get("invites", {}).get(c["arg"].strip().lower())
     if not row or row["exp"] <= now or not enabled(db["groups"].get(row["gid"])):
-        return [text("邀請無效或已到期。請在群組輸入「百家樂」重新取得。")]
+        return [text("邀請無效或已到期。請在群組輸入「遊戲廳」重新取得。")]
     if not c.get("member"):
         return [text("LINE 暫時無法確認群組成員資格。請確認仍在群組並重試。")]
     gid = row["gid"]
@@ -319,7 +319,7 @@ def register(app, storage):
             return jsonify(error=str(exc)), 409
         if out is None:
             return jsonify(
-                error="入場券失效或已使用。請回群組打「百家樂」重新領票。"
+                error="入場券失效或已使用。請回群組打「遊戲廳」重新領票。"
             ), 401
         response = jsonify(out)
         response.headers["Cache-Control"] = "no-store"

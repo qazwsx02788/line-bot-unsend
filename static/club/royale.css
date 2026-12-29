@@ -3,7 +3,7 @@
 html{background:#090815}body{margin:0;min-height:100svh;color:var(--vellum);font:15px/1.5 system-ui,'Microsoft JhengHei',sans-serif;background:radial-gradient(ellipse at 50% 0,#6a184f,transparent 70%),#090815;isolation:isolate}
 button,input{font:inherit;color:inherit}button{cursor:pointer;padding:0;border:0;background:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:filter .2s,transform .15s}button:hover:enabled{filter:brightness(1.17)}button:active:enabled{transform:scale(.96)}button:disabled{cursor:default;opacity:.6}button:focus-visible,input:focus-visible{outline:2px solid #fff5af;outline-offset:4px}
 #city,.shade{position:absolute;inset:0;width:100%;height:clamp(570px,95vh,1040px);z-index:-2;pointer-events:none}.shade{z-index:-1;background:linear-gradient(180deg,transparent 42%,#090815 100%),radial-gradient(ellipse at 50% 45%,transparent 38%,#0a04164d)}
-header,.logo,nav,.tools,.bar,#road,#stakes,.chips,.actions,.peopleHead,footer,.hand>div,.stagePair{display:flex;align-items:center}
+header,.logo,nav,.tools,.bar,#stakes,.chips,.actions,.peopleHead,footer,.hand>div,.stagePair{display:flex;align-items:center}
 header{height:76px;justify-content:space-between;max-width:1390px;margin:auto;padding:0 4vw;position:relative}
 header:after{content:"";position:absolute;bottom:0;left:4%;right:4%;height:1px;background:linear-gradient(90deg,transparent,#ffc66a70,transparent)}
 .logo{font:700 23px var(--serif);letter-spacing:5px;color:var(--gold);gap:11px}.logo svg{width:40px;height:36px;filter:drop-shadow(0 1px 7px #ffbd3e4f)}.logo small{font:9px Georgia;letter-spacing:1.6px;display:block;margin-top:3px}
@@ -31,13 +31,7 @@ main{max-width:910px;margin:auto;padding:0 22px 32px}
 .niu .card{width:clamp(35px,8.4vw,66px);margin:0 -3px}.tile .card{aspect-ratio:124/168;box-shadow:0 5px #d4cb9e,0 9px #1a987e;border-radius:10%}
 #verdict{margin:11px auto 14px;font-weight:700;color:#ffdf96;letter-spacing:1px;min-height:24px;text-shadow:0 1px 4px #022b25}.motion #verdict,.motion .hand strong{animation:reveal .35s 1.55s backwards}
 @keyframes reveal{from{opacity:0;transform:translateY(6px)}}
-#choices{display:grid;grid-template-columns:1fr .78fr 1fr;gap:12px}
-#choices button{position:relative;display:grid;align-items:center;justify-content:center;column-gap:16px;grid-template-areas:"a b" "a c";padding:10px;border:1px solid var(--lit);border-radius:14px;background:linear-gradient(150deg,var(--color),var(--deep));box-shadow:inset 0 0 15px #ffffff20,0 4px 0 var(--deep),0 7px 9px #0004;text-shadow:0 2px 2px #0005}
-.player{--color:#1662bd;--deep:#19326f;--lit:#7abfff}.banker{--color:#cc304c;--deep:#78182f;--lit:#ff9c96}.tie{--color:#13896a;--deep:#075348;--lit:#8ddabb}
-#choices button.selected{outline:2px solid #ffe7a1;outline-offset:2px;box-shadow:0 0 18px #ffcd6c9c,inset 0 0 12px #ffffff36}
-#choices b{grid-area:a;font:900 31px var(--serif)}#choices span{grid-area:b;font:700 11px Georgia;letter-spacing:1.5px}#choices em{grid-area:c;font:700 17px Georgia;color:#ffefb7}#choices button:disabled{opacity:.8}
 .console,#people{margin:25px auto 0;padding:0 24px;max-width:760px}
-#road{gap:7px;color:#d5c0a8;font-size:13px;min-height:25px;white-space:nowrap;overflow:hidden}#road b{font-size:13px;margin-right:4px}#road i{font-style:normal;display:grid;place-items:center;width:23px;height:23px;border-radius:50%;border:1px solid var(--lit);background:var(--deep);color:#fff;flex-shrink:0}
 #stakes{justify-content:space-between;gap:16px;padding:16px 0}.chips{gap:16px}
 .chips button{--chip:#135ba2;width:56px;aspect-ratio:1;display:grid;place-items:center;position:relative;font:700 17px Georgia;isolation:isolate;border-radius:50%;background:repeating-conic-gradient(var(--chip) 0 27deg,#fff1c9 27deg 45deg);box-shadow:0 3px 0 #372331,0 5px 0 var(--chip),0 7px 6px #0007,inset 0 0 0 2px #ffffff55}
 .chips button:before{content:"";position:absolute;inset:7px;z-index:-1;border-radius:50%;border:1px dashed #fffff1;background:radial-gradient(circle at 35% 20%,var(--chip),#161525 130%);box-shadow:0 0 0 1px var(--chip)}
@@ -59,11 +53,10 @@ main{padding:0 10px calc(28px + env(safe-area-inset-bottom))}.sign{height:81px;w
 .bar{font-size:12px;padding:3px 8px 9px}.rail{padding:8px;border-radius:38px 38px 42px 42px}.felt{border-radius:32px;padding:24px 15px 18px}.felt:before{inset:6px}
 .stagePair{min-height:114px;gap:5px}.hand>div{min-height:76px}.hand h3{font-size:14px;letter-spacing:1px;margin-bottom:8px}.hand h3 span{font-size:10px;letter-spacing:1px;margin-left:5px}.hand strong{font-size:14px;margin-left:4px}
 .card{width:clamp(37px,11.5vw,66px);margin:0 1px}.card.down{width:clamp(48px,14vw,68px)}.niu .card{width:clamp(30px,8.4vw,60px);margin:0 -2.5px}.niu .card.down{width:9vw;margin:0 -5px}.tile .card{width:14vw;max-width:70px}
-#verdict{font-size:14px;letter-spacing:0;margin:11px 0 7px}#choices{gap:8px}#choices button{grid-template-areas:"a a" "c c";padding:5px 0 7px;gap:1px}#choices span{display:none}#choices b{font-size:24px}#choices em{font-size:14px}
-.console{margin:19px auto 0;padding:0 8px}.chips{flex:1;justify-content:space-between;gap:4px}.chips button{width:clamp(37px,10.6vw,54px);font-size:14px}.chips button:before{inset:5px}.stake{flex-direction:column;gap:1px;font-size:11px}.stake input{padding:6px 2px;width:clamp(68px,19vw,104px);font-size:17px}
+#verdict{font-size:14px;letter-spacing:0;margin:11px 0 7px}.console{margin:19px auto 0;padding:0 8px}.chips{flex:1;justify-content:space-between;gap:4px}.chips button{width:clamp(37px,10.6vw,54px);font-size:14px}.chips button:before{inset:5px}.stake{flex-direction:column;gap:1px;font-size:11px}.stake input{padding:6px 2px;width:clamp(68px,19vw,104px);font-size:17px}
 #stakes{padding:10px 0 14px;gap:13px}.gold,.outline{font-size:16px;padding:11px 4px}#note{font-size:12px;margin-top:13px}
 #people{margin:14px 5px 0;padding:12px 10px}.peopleHead h2{font-size:14px}table{font-size:12px}th{font-size:11px}
-#road{font-size:12px;gap:4px}#road i{width:19px;height:19px;font-size:11px}
+
 }
 #count:not(:empty){margin:5px 0 8px;color:#dbc8a5;font-size:13px;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

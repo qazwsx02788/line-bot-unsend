@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#100e23">
 <title>聚樂所 · Grand Royale</title>
-<link rel="stylesheet" href="/static/club/royale.css">
-<script src="/static/club/table.js" defer></script>
+<link rel="stylesheet" href="/static/club/royale.css?v=231">
+<script src="/static/club/table.js?v=231" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -21,7 +21,7 @@
 <header>
 <div class="logo"><svg><use href="#crown"/></svg><div>聚樂所<small>GRAND ROYALE</small></div></div>
 <nav id="tabs" aria-label="遊戲切換">
-<button data-mode="baccarat" class="on">百家樂</button><button data-mode="niu">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="dice">骰子</button>
+<button data-mode="niu" class="on">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="dice">骰子</button>
 </nav>
 <div class="tools"><span id="room">連線中</span>
 <button id="audio" aria-label="切換音效"><svg><use href="#sound"/></svg></button>
@@ -30,7 +30,7 @@
 <main>
 <section class="sign">
 <div class="spark">✦</div><div class="spark">✦</div>
-<div class="lights"><small id="english">B A C C A R A T</small><h1 id="gameName">百家樂</h1></div>
+<div class="lights"><small id="english">N I U   N I U</small><h1 id="gameName">妞妞</h1></div>
 </section>
 <div class="bar"><span id="house"></span><span id="counter"></span></div>
 <section class="rail">
@@ -38,15 +38,9 @@
 <div class="ornament">✦</div>
 <div id="stage"></div>
 <div id="verdict" aria-live="polite">正在接通牌桌…</div>
-<div id="choices" hidden>
-<button data-side="player" class="player selected"><b>閒</b><span>PLAYER</span><em>× 1</em></button>
-<button data-side="tie" class="tie"><b>和</b><span>TIE</span><em>× 8</em></button>
-<button data-side="banker" class="banker"><b>莊</b><span>BANKER</span><em>× 0.95</em></button>
-</div>
 </div>
 </section>
 <section class="console">
-<div id="road" hidden></div>
 <div id="count"></div>
 <div id="stakes" hidden>
 <div class="chips" aria-label="選擇點數">
@@ -59,7 +53,7 @@
 </section>
 <section id="people" hidden>
 <div class="peopleHead"><h2>牌桌紀錄</h2><span id="sum"></span></div>
-<table><thead><tr><th>玩家</th><th>本局下注</th><th>水錢</th><th>本局輸贏</th><th>本桌累計</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>玩家</th><th>本局下注</th><th>本局輸贏</th><th>本桌累計</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="more"></div>
 </section>
 <footer><span id="identity"></span><button id="exit" hidden>結束牌桌</button><button id="logout" hidden>離開</button></footer>

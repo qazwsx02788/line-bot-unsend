@@ -28,12 +28,12 @@ vm.runInNewContext(fs.readFileSync('static/club/table.js','utf8'),context);
 const get=k=>ids.get(k);
 setImmediate(async()=>{
  assert.equal(get('primary').textContent,'下注並開牌');
- assert.match(get('counter').textContent,/416/);
- const banker=selectors['[data-side]'][2];banker.onclick();
+ assert.match(get('counter').textContent,/52/);
+ assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','dice']);
  selectors['[data-chip]'][1].onclick();
  await get('primary').onclick();
  await new Promise(resolve=>setImmediate(resolve));
- assert.equal(calls.at(-1).amount,50);assert.equal(calls.at(-1).side,'banker');
+ assert.equal(calls.at(-1).amount,50);
  assert.equal(get('primary').textContent,'下一局');
  assert.equal(get('rows').children.length,2);
  assert.equal(get('stage').firstChild.children.length,2);

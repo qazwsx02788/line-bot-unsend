@@ -43,6 +43,10 @@ def load_snapshot(payload):
     # v2.0 had no way to tell an explicit mute from its silent default.
     # Apply the owner's new default once. Subsequent mutes must survive restarts.
     for r in db["groups"].values():
+        # Drop retired game state, keeping the ledger and both shared packs.
+        r.pop("shoe", None)
+        if r.get("club", {}).get("mode") == "baccarat":
+            r.pop("club")
         if "sound_version" not in r:
             r.update(sound=True, sound_version=1)
     return db

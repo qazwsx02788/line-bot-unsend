@@ -26,10 +26,10 @@ def test_frontend_with_api_fixtures():
         records.append({"op": op, "state": res.json["state"]})
 
     call("practice")
-    for mode in ("baccarat", "niu", "tile"):
+    for mode in ("niu", "tile"):
         call("open", mode=mode)
-        call("bet", side="banker", amount=50)
-        if mode == "baccarat":
+        call("bet", amount=50)
+        if mode == "niu":
             call("next")
         call("close")
     call("roll")

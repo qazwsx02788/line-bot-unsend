@@ -7,8 +7,7 @@ import animation
 import games
 import ledger
 
-MODES = {"baccarat": "百家樂", "niu": "妞妞", "tile": "推筒子", "dice": "骰子"}
-SIDES = {"player": "閒", "banker": "莊", "tie": "和"}
+MODES = {"niu": "妞妞", "tile": "推筒子"}
 BOT = "practice-house"
 IDLE = 900
 
@@ -17,92 +16,10 @@ class MoveError(ValueError):
     pass
 
 
-def total(cards):
-    return sum(min(10, c[0]) for c in cards) % 10
-
-
-def banker_draws(value, third):
-    if third is None:
-        return value < 6
-    return (
-        value < 3
-        or value == 3
-        and third != 8
-        or value == 4
-        and 2 <= third <= 7
-        or value == 5
-        and 4 <= third <= 7
-        or value == 6
-        and third in (6, 7)
-    )
-
-
-def baccarat(take):
-    p, b = [take()], [take()]
-    p.append(take())
-    b.append(take())
-    if max(total(p), total(b)) < 8:
-        third = None
-        if total(p) < 6:
-            p.append(take())
-            third = total(p[-1:])
-        if banker_draws(total(b), third):
-            b.append(take())
-    side = (
-        "player" if total(p) > total(b) else "banker" if total(b) > total(p) else "tie"
-    )
-    return side, p, b
-
-
-DECKS = 8
-SIZE = 52 * DECKS
-CUT = 14
-
-
-def ready_shoe(r):
-    prev = r.get("shoe", {})
-    if prev and not prev.get("ended"):
-        return prev
-    cards = games.deck("牛") * DECKS
-    games.RNG.shuffle(cards)
-    first = cards.pop()
-    burn = min(10, first[0])
-    del cards[-burn:]
-    r["shoe"] = {
-        "cards": cards,
-        "pack": prev.get("pack", 0) + 1,
-        "burn": burn + 1,
-        "first": animation.encode_faces([first], "牛"),
-        "history": [],
-    }
-    return r["shoe"]
-
-
-def shoe(room):
-    stack = ready_shoe(room)
-    cards = stack["cards"]
-    # When the marker is first up, this is the last hand. If it appears
-    # while dealing, finish that hand and allow exactly one final hand.
-    last = len(cards) <= CUT
-    result = baccarat(cards.pop)
-    stack["ended"] = last
-    stack["history"].append(result[0])
-    return result
-
-
-RATES = {"player": 100, "banker": 95, "tie": 800}
-
-
-def payout(side, winner, amount):
-    if side == winner:
-        return ledger.points(amount * RATES[side])
-    return 0 if winner == "tie" else -amount
-
-
 def table(r):
     return r.setdefault(
         "club",
-        {"id": secrets.token_hex(10), "round": 1, "bets": {}, "net": {}, "history": []},
+        {"id": secrets.token_hex(10), "round": 1, "bets": {}, "net": {}},
     )
 
 
@@ -144,45 +61,25 @@ def reveal(r, t, practice):
     if not bets:
         raise MoveError("等玩家下注後再開牌。")
     result = {"round": t["round"], "hands": {}}
-    if mode == "baccarat":
-        winner, p, b = shoe(r)
-        result.update(
-            winner=winner,
-            title=SIDES[winner] + ("局" if winner == "tie" else "贏"),
-            hands={
-                "player": hand("牛", "閒", p, total(p)),
-                "banker": hand("牛", "莊", b, total(b)),
-            },
-        )
-        changes = {u: payout(side, winner, v) for u, (side, v) in bets.items()}
-        result["fees"] = {
-            u: ledger.points(v * (100 - RATES[side]))
-            for u, (side, v) in bets.items()
-            if side == winner and RATES[side] < 100
-        }
-        result["fees"][host] = ledger.points(
-            sum(ledger.cents(v) for v in result["fees"].values())
-        )
-    else:
-        game = "推" if mode == "tile" else "牛"
-        if r.get("game") and r["game"]["mode"] == game:
-            raise MoveError("聊天室正在用這副牌，請先在聊天室下莊。")
-        pack = games.new(game, host, r)
-        n = games.HAND_SIZE[game]
-        cards = games.draw(pack, (len(bets) + 1) * n)
-        games.save_deck(r, pack)
-        changes = {}
-        result.update(title="本局結算", note=pack.get("shuffle_note", ""))
-        for i, u in enumerate([host, *bets]):
-            group = cards[i * n : (i + 1) * n]
-            score, desc, mult = games.score(game, group)
-            result["hands"][u] = hand(game, name(r, u), group, desc)
-            if u == host:
-                bank, k = score, mult
-            else:
-                changes[u] = bets[u][1] * (
-                    mult if score > bank else -k if score < bank else 0
-                )
+    game = "推" if mode == "tile" else "牛"
+    if r.get("game") and r["game"]["mode"] == game:
+        raise MoveError("聊天室正在用這副牌，請先在聊天室下莊。")
+    pack = games.new(game, host, r)
+    n = games.HAND_SIZE[game]
+    cards = games.draw(pack, (len(bets) + 1) * n)
+    games.save_deck(r, pack)
+    changes = {}
+    result.update(title="本局結算", note=pack.get("shuffle_note", ""))
+    for i, u in enumerate([host, *bets]):
+        group = cards[i * n : (i + 1) * n]
+        score, desc, mult = games.score(game, group)
+        result["hands"][u] = hand(game, name(r, u), group, desc)
+        if u == host:
+            bank, k = score, mult
+        else:
+            changes[u] = bets[u][1] * (
+                mult if score > bank else -k if score < bank else 0
+            )
     for uid, v in changes.items():
         if v and not practice:
             ledger.add(
@@ -200,20 +97,16 @@ def reveal(r, t, practice):
 
 
 def bet(t, u, data):
-    side, v = data.get("side"), data.get("amount")
+    v = data.get("amount")
     if u == t["owner"]:
         raise MoveError("桌主負責跟所有玩家結算，不能下注。")
     if type(v) is not int or not 1 <= v <= 999999:
         raise MoveError("請選擇 1 到 999999 的整數點數。")
-    if t["mode"] == "baccarat":
-        if not isinstance(side, str) or side not in SIDES:
-            raise MoveError("請選閒、莊或和。")
-    else:
-        side = "player"
-    limit = {"baccarat": 40, "niu": 9, "tile": 19}[t["mode"]]
+    game = "推" if t["mode"] == "tile" else "牛"
+    limit = games.TOTAL[game] // games.HAND_SIZE[game] - 1
     if u not in t["bets"] and len(t["bets"]) >= limit:
         raise MoveError("這桌已額滿。")
-    t["bets"][u] = [side, v]
+    t["bets"][u] = ["player", v]  # Keep the format of active tables.
 
 
 def move(r, u, data, practice=False, now=None):
@@ -237,18 +130,14 @@ def move(r, u, data, practice=False, now=None):
         return
     if op == "open":
         mode = data.get("mode")
-        if mode not in ("baccarat", "tile", "niu") or t.get("owner"):
+        if mode not in ("tile", "niu"):
+            raise MoveError("請選擇妞妞或推筒子。")
+        if t.get("owner"):
             raise MoveError("這桌已有人坐莊，請重新整理。")
-        if (
-            mode in ("tile", "niu")
-            and r.get("game")
-            and r["game"]["mode"] == ("推" if mode == "tile" else "牛")
-        ):
+        if r.get("game") and r["game"]["mode"] == ("推" if mode == "tile" else "牛"):
             raise MoveError("聊天室正使用這副牌，請先在聊天室下莊。")
         if practice:
             r["names"][BOT] = "電腦莊家"
-        if mode == "baccarat":
-            ready_shoe(r)
         t.update(
             owner=BOT if practice else u,
             mode=mode,
@@ -268,8 +157,6 @@ def move(r, u, data, practice=False, now=None):
         return
     if op == "next" and t.get("finished"):
         t.update(finished=False, locked=False)
-        if t["mode"] == "baccarat":
-            ready_shoe(r)
     elif t.get("finished"):
         raise MoveError("已結算，請等下一局。")
     elif op == "lock":
@@ -305,8 +192,8 @@ def view(r, u, practice=False):
     bets = last.get("bets", t["bets"])
     changes = last.get("changes", {})
     game = {"tile": "推", "niu": "牛"}.get(mode)
-    stack = r.get("idle_decks", {}).get(game, {}) if game else r.get("shoe", {})
-    size = 40 if game == "推" else 52 if game else SIZE
+    stack = r.get("idle_decks", {}).get(game, {})
+    size = games.TOTAL.get(game, 0)
     seats = []
     for uid in dict.fromkeys([host, *bets, *t["net"]]):
         if not uid:
@@ -319,13 +206,10 @@ def view(r, u, practice=False):
                 "bet": bets.get(uid),
                 "delta": changes.get(uid),
                 "net": t["net"].get(uid, 0),
-                "fee": last.get("fees", {}).get(uid, 0),
             }
         )
     hands = last.get("hands", {})
-    if mode == "baccarat":
-        visible = list(hands.values())
-    elif hands:
+    if hands:
         order = [uid for uid in hands if uid != host]
         if u in order:
             order.remove(u)
@@ -343,22 +227,14 @@ def view(r, u, practice=False):
         "practice": practice,
         "me": name(r, u),
         "sound": r["sound"],
-        "rates": RATES,
-        "fee": last.get("fees", {}).get(u, 0),
         "locked": t.get("locked", False),
         "finished": finished,
-        "history": stack.get("history", []),
-        "burn": stack.get("burn", 0),
-        "first": stack.get("first"),
-        "lastHand": bool(not game and stack and len(stack["cards"]) <= CUT),
-        "ended": stack.get("ended", False),
         "waitUntil": t.get("show_until", 0) if finished and not practice else 0,
         "bets": len(bets),
         "stake": sum(v for _, v in bets.values()),
         "mine": bets.get(u),
         "seats": seats,
         "hands": visible,
-        "winner": last.get("winner"),
         "title": last.get("title"),
         "delta": changes.get(u),
         "pack": stack.get("pack", 1),

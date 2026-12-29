@@ -478,7 +478,7 @@ def test_club_membership_and_one_time_ticket(chat, monkeypatch):
         club, "member", lambda gid, uid: {A: "小明", B: "眾人"}.get(uid)
     )
     chat("開通")
-    assert "oaMessage" in dump(chat("百家樂"))
+    assert "oaMessage" in dump(chat("遊戲廳"))
     code = next(iter(bot.store.read()["invites"]))
     assert "成員資格" in dump(chat("入桌 " + code, C, None))
     assert "私訊" in dump(chat("入桌 " + code, B))
@@ -504,10 +504,11 @@ def test_club_membership_and_one_time_ticket(chat, monkeypatch):
 
     a, b = visit(A), visit(B)
     v = send(a, "state")["state"]
-    t = send(a, "open", id=v["id"], round=v["round"], mode="baccarat")["state"]
+    send(a, "open", 409, id=v["id"], round=v["round"], mode="baccarat")
+    t = send(a, "open", id=v["id"], round=v["round"], mode="niu")["state"]
     args = {"id": t["id"], "round": 1}
     assert A not in dump(t) and B not in dump(t)
-    send(b, "bet", **args, side="banker", amount=100)
+    send(b, "bet", **args, amount=100)
     send(b, "lock", 409, **args)
     send(a, "lock", **args)
     out = send(a, "deal", **args)
@@ -539,8 +540,7 @@ def test_solo_is_always_isolated(chat):
             "/club/api",
             json={
                 "op": op,
-                "mode": "baccarat",
-                "side": "banker",
+                "mode": "niu",
                 "id": s["id"],
                 "round": s["round"],
                 "amount": 100,
@@ -551,11 +551,7 @@ def test_solo_is_always_isolated(chat):
         s = res.json["state"]
         assert s["practice"]
         if op == "bet":
-            assert (
-                s["size"] == 416
-                and s["finished"]
-                and 4 <= 416 - s["burn"] - s["left"] <= 6
-            )
+            assert s["size"] == 52 and s["finished"] and s["left"] == 42
     assert 1 <= s["roll"] <= 6
     assert before == bot.store.read()
 
@@ -578,3 +574,14 @@ def test_persistence(tmp_path, redis):
     with pytest.raises(ValueError):
         s.mutate(fail)
     assert G in s.read()["groups"]
+
+
+def test_retired_game_absent(chat):
+    chat("開通")
+    for cmd in ("百家樂", "百家乐", "百家樂廳", "百家樂桌", "baccarat"):
+        assert not chat(cmd)
+    for view in (chat("選單"), chat("牌數"), chat("遊戲廳", gid=None)):
+        assert "百家樂" not in dump(view)
+    html = chat.client.get("/club").get_data(as_text=True)
+    assert "百家樂" not in html and "baccarat" not in html
+    assert html.count("data-mode=") == 3

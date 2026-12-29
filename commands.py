@@ -14,7 +14,7 @@ from store import room
 from views import BASE, menu, panel, settings, text
 
 ALIASES = {
-    "遊戲廳": "遊戲廳 游戏厅 百家樂 百家樂廳 百家乐 百家樂桌 牌廳 網頁版 網頁 赌场 賭場 baccarat",
+    "遊戲廳": "遊戲廳 游戏厅 牌廳 網頁版 網頁 赌场 賭場",
     "入桌": "入桌",
     "網頁關": "網頁關 网页关",
     "網頁開": "網頁開 网页开",
