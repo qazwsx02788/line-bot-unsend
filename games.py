@@ -116,6 +116,17 @@ def inventory(r):
             body.append(f"尚未發牌 · 共 {TOTAL[mode]} 張")
         else:
             body.append(meter(dict(g, mode=mode), report=True))
+    shoe = r.get("shoe")
+    body.append(label("百家樂 · 8 副撲克牌共 416 張", "sm", JADE, True))
+    if shoe:
+        left, burn = len(shoe["cards"]), shoe["burn"]
+        body.append(
+            f"第 {shoe['pack']} 靴 · 燒 {burn} 張 · 已發 {416 - left - burn} 張 · 剩 {left} 張"
+        )
+        if left <= 14:
+            body.append("準備換靴" if shoe.get("ended") else "下一局是本靴最後一局")
+    else:
+        body.append("尚未開靴")
     body.append("莊家開牌時整桌一起發，逾時未翻的牌也算已發。")
     return panel(
         "聚樂所    /    本聊天室",
@@ -319,6 +330,9 @@ def run(r, u, cmd, arg, admin=False, now=None):
         return [inventory(r)]
     if cmd == "試牌" and g:
         return [text("目前有牌局，請等下莊後再試牌。")]
+    web_mode = r.get("club", {}).get("mode")
+    if not g and web_mode == "tile" and cmd in ("試牌", "推筒子"):
+        return [text("這副牌在網頁牌桌使用中。請等桌主下莊。")]
     if cmd in ("推筒子", "試牌") and not g:
         deck_state = new("推", u, r)
         cards = draw(deck_state, 4)
@@ -352,6 +366,8 @@ def run(r, u, cmd, arg, admin=False, now=None):
         }.get(arg)
         if not mode:
             return [board(r)]
+        if web_mode == {"牛": "niu", "推": "tile"}[mode]:
+            return [text("這副牌在網頁牌桌使用中。請等桌主下莊。")]
         r["game"] = new(mode, u, r)
         return [board(r)]
     if not g:

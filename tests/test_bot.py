@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet
 
 import animation
 import app as bot
+import club
 import commands
 import games
 import ledger
@@ -469,6 +470,94 @@ def test_control_and_backup(chat):
     bot.store.mutate(lambda db: db["groups"].clear())
     assert chat.ctrl("restore", payload).status_code == 200
     assert chat.state()["ledger"][0][2] == 100
+
+
+def test_club_membership_and_one_time_ticket(chat, monkeypatch):
+    monkeypatch.setattr(club, "bot_id", lambda: "@fixture")
+    monkeypatch.setattr(
+        club, "member", lambda gid, uid: {A: "小明", B: "眾人"}.get(uid)
+    )
+    chat("開通")
+    assert "oaMessage" in dump(chat("百家樂"))
+    code = next(iter(bot.store.read()["invites"]))
+    assert "成員資格" in dump(chat("入桌 " + code, C, None))
+    assert "私訊" in dump(chat("入桌 " + code, B))
+    assert "限擁有者" in dump(chat("網頁關", B))
+
+    def send(token, op, expect=200, **values):
+        res = chat.client.post(
+            "/club/api",
+            json={"op": op, **values},
+            headers={"Authorization": "Bearer " + token},
+        )
+        assert res.status_code == expect, res.json
+        return res.json
+
+    def visit(uid):
+        reply = chat("入桌 " + code, uid, None)
+        key = reply[0]["contents"]["footer"]["contents"][0]["contents"][0]["action"][
+            "uri"
+        ].split("#ticket=")[1]
+        out = send("", "ticket", key=key)
+        send("", "ticket", 401, key=key)
+        return out["token"]
+
+    a, b = visit(A), visit(B)
+    v = send(a, "state")["state"]
+    t = send(a, "open", id=v["id"], round=v["round"], mode="baccarat")["state"]
+    args = {"id": t["id"], "round": 1}
+    assert A not in dump(t) and B not in dump(t)
+    send(b, "bet", **args, side="banker", amount=100)
+    send(b, "lock", 409, **args)
+    send(a, "lock", **args)
+    out = send(a, "deal", **args)
+    send(a, "deal", 409, **args)
+    player = send(b, "state")["state"]
+    assert player["hands"] == out["state"]["hands"]
+    assert player["delta"] == -out["state"]["delta"]
+    assert len(chat.state()["ledger"]) == int(bool(player["delta"]))
+    assert chat("網頁關")
+    send(a, "state", 401)
+    send(b, "state", 401)
+    assert "已關閉" in dump(chat("遊戲廳"))
+    chat("網頁開")
+    assert "oaMessage" in dump(chat("遊戲廳"))
+
+
+def test_solo_is_always_isolated(chat):
+    client = chat.client
+    assert client.get("/club").status_code == 200
+    assert client.get("/club/art/sA.png").status_code == 200
+    assert client.get("/club/art/m9.png").status_code == 200
+    assert client.get("/club/art/secret.png").status_code == 404
+    assert client.post("/club/api", json={"op": "state"}).status_code == 401
+    entry = client.post("/club/api", json={"op": "practice"}).json
+    before = bot.store.read()
+    s = entry["state"]
+    for op in ["open", "bet", "next", "close", "roll"]:
+        res = client.post(
+            "/club/api",
+            json={
+                "op": op,
+                "mode": "baccarat",
+                "side": "banker",
+                "id": s["id"],
+                "round": s["round"],
+                "amount": 100,
+            },
+            headers={"Authorization": "Bearer " + entry["token"]},
+        )
+        assert res.status_code == 200, res.json
+        s = res.json["state"]
+        assert s["practice"]
+        if op == "bet":
+            assert (
+                s["size"] == 416
+                and s["finished"]
+                and 4 <= 416 - s["burn"] - s["left"] <= 6
+            )
+    assert 1 <= s["roll"] <= 6
+    assert before == bot.store.read()
 
 
 @pytest.mark.parametrize("redis", [False, True])

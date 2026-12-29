@@ -26,6 +26,7 @@ from PIL import Image, ImageOps
 from redis.exceptions import RedisError
 
 import animation
+import club
 import commands
 import games
 from queries import lookup
@@ -35,7 +36,8 @@ from views import text
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 store = Store()
-VERSION = "2.2.0"
+VERSION = "2.3.0"
+club.register(app, lambda: store)
 LINE = "https://api.line.me/v2/bot"
 
 
@@ -115,6 +117,8 @@ def prepare(db, c):
     ):
         return
     cmd, u = c["cmd"], c["uid"]
+    if cmd in ("遊戲廳", "入桌"):
+        club.prepare(db, c)
     r = db["groups"].get(c["gid"], {})
     if cmd in commands.LOOKUP:
         c["result"] = lookup(cmd, c["arg"])
@@ -129,6 +133,7 @@ def prepare(db, c):
 
 
 def prune(db, now):
+    club.prune(db, now)
     for key in ("events", "exports"):
         if key in db:
             db[key] = {k: t for k, t in db[key].items() if t > now}
@@ -180,6 +185,16 @@ def schedule(gid, g):
 
 
 def process(e):
+    if e.get("type") == "memberLeft":
+        gid = e["source"].get("groupId")
+
+        def left(db):
+            for user in e.get("left", {}).get("members", []):
+                if gid and user.get("userId"):
+                    club.revoke(db, gid, user["userId"])
+
+        store.mutate(left)
+        return True
     c = commands.decode(e)
     if not c or not c["gid"]:
         return True
@@ -337,6 +352,7 @@ def export(db):
         snapshot["groups"][gid] = dict(
             r, cached={}, withdrawn=[], consent=[], clear=None
         )
+        snapshot["groups"][gid].pop("club", None)
     return cipher().encrypt(json.dumps(snapshot, ensure_ascii=False).encode())
 
 
@@ -379,6 +395,8 @@ def verify_line():
             menu(show_settings=True),
             games.inventory(r),
             *games.run(room(), "fixture", "試牌", ""),
+            club.invitation("123456789abc", "@fixture"),
+            club.ticket_card("fixture"),
         ],
         [
             hand(
@@ -404,6 +422,10 @@ def verify_line():
         ],
     ]
     checks = {}
+    try:
+        checks["club_entry"] = bool(club.bot_id())
+    except (requests.RequestException, ValueError, KeyError):
+        checks["club_entry"] = False
     for i, group in enumerate(items):
         resp = requests.post(
             LINE + "/message/validate/reply",
@@ -472,7 +494,7 @@ def control():
         def restore(db):
             if db["groups"] and not payload.get("replace"):
                 abort(409)
-            db.update(fresh(), exports={})
+            db.update(fresh(), exports={}, visits={}, tickets={}, invites={})
             for key in ("groups", "admins", "blocked"):
                 db[key] = saved[key]
 

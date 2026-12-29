@@ -7,12 +7,17 @@ import time
 import unicodedata
 from urllib.parse import unquote
 
+import club
 import games
 import ledger
 from store import room
 from views import BASE, menu, panel, settings, text
 
 ALIASES = {
+    "遊戲廳": "遊戲廳 游戏厅 百家樂 百家樂廳 百家乐 百家樂桌 牌廳 網頁版 網頁 赌场 賭場 baccarat",
+    "入桌": "入桌",
+    "網頁關": "網頁關 网页关",
+    "網頁開": "網頁開 网页开",
     "選單": "選單 菜單 首頁 指令 幫助 選項 帮助 菜单 选单 help menu 說明",
     "手冊": "說明書 手冊 说明书 教學 教学",
     "設定": "設定 设置 設置",
@@ -66,6 +71,7 @@ ALIASES = {
 }
 BY_WORD = {w: key for key, words in ALIASES.items() for w in words.split()}
 ARGS = {
+    "入桌",
     "搶莊",
     "押",
     "記",
@@ -97,7 +103,15 @@ SETTING_SWITCHES = {
     "泰翻開": "thai",
     "泰翻關": "thai",
 }
-OWNER_ONLY = {"設定", *SETTING_SWITCHES, "新增管理員", "移除管理員", "備份"}
+OWNER_ONLY = {
+    "設定",
+    *SETTING_SWITCHES,
+    "新增管理員",
+    "移除管理員",
+    "備份",
+    "網頁開",
+    "網頁關",
+}
 LOOKUP = {"金價", "匯率", "天氣", "泰", "中"}
 
 
@@ -223,6 +237,9 @@ def modify_access(db, c):
         if cmd in ("新增管理員", "黑名單"):
             if t not in collection:
                 collection.append(t)
+                if cmd == "黑名單":
+                    for group_id in db["groups"]:
+                        club.revoke(db, group_id, t)
             if cmd == "新增管理員" and t in db["blocked"]:
                 db["blocked"].remove(t)
         elif t in collection:
@@ -284,6 +301,7 @@ def route(db, c, now=None):
     if typ in ("join", "leave", "unfollow"):
         r = db["groups"].setdefault(gid, room(c["kind"]))
         if typ != "join":
+            club.revoke(db, gid)
             r.update(active=False, cached={}, withdrawn=[], consent=[])
             return []
         if r["active"]:
@@ -310,6 +328,8 @@ def route(db, c, now=None):
     if cmd == "未知":
         return [text("沒有這個指令。打「選單」就可以直接點選。")]
     r = db["groups"].setdefault(gid, room(c["kind"]))
+    if cmd in ("遊戲廳", "入桌", "網頁開", "網頁關"):
+        return club.command(db, c, r, now)
     if cmd == "開通":
         r["active"] = True
         return [
@@ -319,6 +339,7 @@ def route(db, c, now=None):
     if cmd == "停用":
         if r["game"]:
             return [text("請先結束牌局，再停用。")]
+        club.revoke(db, gid)
         r.update(active=False, cached={}, withdrawn=[], consent=[])
         return [text("群組已停用。")]
     if c.get("name"):

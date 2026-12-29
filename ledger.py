@@ -2,9 +2,18 @@ import re
 import time
 from collections import defaultdict
 from datetime import datetime
+from decimal import Decimal
 
 from queries import TZ
 from views import JADE, label, panel, text
+
+
+def cents(value):
+    return int(Decimal(str(value)) * 100)
+
+
+def points(units):
+    return units // 100 if units % 100 == 0 else units / 100
 
 
 def add(r, a, b, value, note):
@@ -24,15 +33,15 @@ def balances(r):
         if a == b:
             continue
         if a < b:
-            net[a, b] += value
+            net[a, b] += cents(value)
         else:
-            net[b, a] -= value
+            net[b, a] -= cents(value)
     amounts = defaultdict(int)
     for (a, b), v in net.items():
         if v > 0:
-            amounts[a, b] = v
+            amounts[a, b] = points(v)
         elif v < 0:
-            amounts[b, a] = -v
+            amounts[b, a] = points(-v)
     return amounts
 
 
@@ -83,15 +92,19 @@ def record(r, repay, body, mentions):
         ("還", "還給", "給") if repay else ("欠", "欠了")
     ):
         parts.pop(1)
-    if len(parts) < 3 or not re.fullmatch(r"[1-9]\d{0,6}", parts[2]):
-        return text("金額要填正整數。試試「" + usage + "」。")
+    if (
+        len(parts) < 3
+        or not re.fullmatch(r"(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?", parts[2])
+        or cents(parts[2]) <= 0
+    ):
+        return text("請輸入正整數或最多兩位小數。試試「" + usage + "」。")
     try:
         a, b = [identity(r, aliases.get(n, n), mentions) for n in parts[:2]]
     except ValueError as e:
         return text(str(e))
     if a == b:
         return text("兩個人不能相同，請重新輸入。")
-    val = int(parts[2])
+    val = points(cents(parts[2]))
     if repay:
         current = balances(r)
         due = current[a, b]
