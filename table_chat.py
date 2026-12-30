@@ -1,5 +1,6 @@
 """Short-lived table chat, kept outside the bot database and backups."""
 
+import hmac
 import secrets
 import subprocess
 import threading
@@ -16,6 +17,13 @@ MAX_ROOMS = 32
 rooms = OrderedDict()
 gate = threading.RLock()
 encoder = threading.BoundedSemaphore(2)
+_speaker_key = secrets.token_bytes(32)
+
+
+def speaker(table_id, uid):
+    """Match a message to a seat without sending LINE IDs or linking tables."""
+    data = f"{table_id}:{uid}".encode()
+    return hmac.digest(_speaker_key, data, "sha256").hex()[:24]
 
 
 class ChatError(ValueError):
@@ -103,6 +111,7 @@ def snapshot(key, uid):
                     "at": row["at"],
                     "name": row["name"],
                     "me": row["uid"] == uid,
+                    "speaker": speaker(key[1], row["uid"]),
                     "host": row["host"],
                     "text": row["text"],
                     "voice": bool(row["audio"]),

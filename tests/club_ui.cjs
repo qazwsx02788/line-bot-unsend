@@ -1,6 +1,8 @@
 // Offline view logic test. Fake nodes and HTTP responses, no browser or network.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('static/club/index.html','utf8');
+assert.doesNotMatch(html,/id="listen"|試聽/);
+assert.match(html,/id="audio"/);
 const ids=new Map();
 let now=0,id=0;
 const frames=new Map(), drawn=[];
@@ -14,7 +16,9 @@ class Node{
  getContext(){return ctx}
  constructor(data={}) {this.dataset=data;this.children=[];this.style={setProperty(){}};this.classList={toggle(){}};this.value='100'}
  replaceChildren(...args){this.children=args}
- append(...args){this.children.push(...args)}
+ append(...args){for(const node of args)if(typeof node==="object")node.parent=this;this.children.push(...args)}
+ remove(){this.parent.children=this.parent.children.filter(n=>n!==this)}
+ removeAttribute(){}
  get firstChild(){return this.children[0]}
  get firstElementChild(){return this}
  setAttribute(){}
@@ -30,7 +34,7 @@ const document={getElementById:k=>ids.get(k),createElement:()=>new Node(),queryS
 const recordings=JSON.parse(fs.readFileSync(0,'utf8'));
 const calls=[],audio=[];
 const context={document,location:{hash:'',search:''},URLSearchParams,window:{innerWidth:390,matchMedia:()=>({matches:false})},AbortController,setTimeout,clearTimeout,clearInterval,console,
- Date:{now:()=>now},Image:class{naturalWidth=150},audio,
+ Date:class extends Date{static now(){return now}},Image:class{naturalWidth=150},audio,
  requestAnimationFrame:fn=>{frames.set(++id,fn);return id},cancelAnimationFrame:k=>frames.delete(k),
 fetch:async(path,opts)=>{
  if(path.startsWith("/static/sfx/"))return {ok:true,arrayBuffer:async()=>path.split("/").at(-1).split(".")[0]};
@@ -77,11 +81,25 @@ function checkTurns(){
  assert.match(get('through').textContent,/1 局/);
  assert.equal(get('primary').disabled,false);
 }
+async function sendAtTable(mode){
+ get("chatBtn").onclick();
+ get("words").value=mode;
+ await get("composer").onsubmit({preventDefault(){}});
+ assert.equal(get("chat").open,false,get("chatAlert").textContent);
+ const bubble=get("speech").firstChild;
+ assert.equal(bubble.children[1].textContent,mode);
+ if(mode==="dice")assert.equal(bubble.dataset.tail,"none");
+ else {
+  assert.equal(bubble.dataset.tail,"left");
+  assert.ok(parseFloat(bubble.style.top)>215,"own message appears by bottom seat");
+ }
+}
 setImmediate(async()=>{
  vm.runInNewContext("gameSound.unlock()",context);
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(get('primary').textContent,'下注並發牌');
  assert.match(get('counter').textContent,/52/);
+ await sendAtTable("niu");
  assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','half','dice']);
  selectors['[data-chip]'][1].onclick();
  await get('primary').onclick();
@@ -119,6 +137,7 @@ setImmediate(async()=>{
  assert.equal(get('primary').textContent,'下注並發牌');
  for(const b of selectors['[data-mode]'].slice(1)){
     await b.onclick();
+    await sendAtTable(b.dataset.mode);
     assert.equal(get('totals').open,false);
     assert.equal(get('tally').hidden,b.dataset.mode==='dice');
     assert.equal(get('myNet').textContent,'$0');
@@ -155,5 +174,6 @@ setImmediate(async()=>{
  assert.equal(get('myNet').textContent,'+$150');
  assert.equal(get('netRows').children[0].children[1].textContent,'−$50');
  assert.equal(get('netRows').children[1].children[2].textContent,'−$150');
+ vm.runInNewContext("tableChat.reset()",context);
  console.log('Practice UI logic passed');
 });

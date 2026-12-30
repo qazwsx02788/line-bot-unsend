@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#100e23">
 <title>聚樂所 · Grand Royale</title>
-<link rel="stylesheet" href="/static/club/royale.css?v=270">
-<link rel="stylesheet" href="/static/club/chat.css?v=270">
-<script src="/static/club/sound.js?v=270" defer></script>
-<script src="/static/club/chat.js?v=270" defer></script>
-<script src="/static/club/oval.js?v=260" defer></script>
-<script src="/static/club/table.js?v=270" defer></script>
+<link rel="stylesheet" href="/static/club/royale.css?v=271">
+<link rel="stylesheet" href="/static/club/chat.css?v=271">
+<script src="/static/club/sound.js?v=271" defer></script>
+<script src="/static/club/chat.js?v=271" defer></script>
+<script src="/static/club/oval.js?v=271" defer></script>
+<script src="/static/club/table.js?v=271" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -29,7 +29,6 @@
 </nav>
 <div class="tools"><span id="room">連線中</span>
 <button id="chatBtn" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M7 11h.2m4.7 0h.2m4.7 0h.2"/></svg>桌聊<sup id="unread" hidden></sup></button>
-<button id="listen" aria-label="試聽並啟用本機遊戲音效">試聽</button>
 <button id="audio" aria-label="切換音效"><svg><use href="#sound"/></svg></button>
 <button id="helpBtn" aria-label="玩法說明"><svg><use href="#help"/></svg></button></div>
 </header>
@@ -46,7 +45,11 @@
 <section class="rail">
 <div class="felt">
 <div class="ornament">✦</div>
-<div class="surface"><canvas id="oval" aria-label="圍桌牌局" role="img"></canvas><div id="rack" role="group" aria-label="我的五張牌，選三張組牛" hidden></div></div>
+<div class="surface">
+<canvas id="oval" aria-label="圍桌牌局" role="img"></canvas>
+<div id="speech" aria-live="polite"></div>
+<div id="rack" role="group" aria-label="我的五張牌，選三張組牛" hidden></div>
+</div>
 <div id="stage"></div>
 <div id="verdict" aria-live="polite">正在接通牌桌…</div>
 </div>

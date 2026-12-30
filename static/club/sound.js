@@ -1,6 +1,6 @@
 "use strict";
 // Keep the same media element across rounds. Some webviews grant permission
-// to one element only. A direct tap on 試聽 also provides a media-only path.
+// to one element only.
 function createClubSound({allowed,changed,notice}){
  const url=k=>"/static/sfx/"+k+".mp3";
  const names=["deal","tile","dice"];
@@ -61,13 +61,13 @@ function createClubSound({allowed,changed,notice}){
    native=true;update()
   }
  }
- function media(k,short,test=false){
+ function media(k,short,retry=false){
   const id=++attempt;
   clearTimeout(stopTimer);
   const failure=()=>{
    if(id!==attempt||!canPlay())return;
    mediaReady=false;failed=true;update();
-   notice(test?"音效無法播放，請用手機瀏覽器開啟並再試一次":"音效未能播放，請點右上角「試聽」")
+   notice(retry?"音效無法播放，請用手機瀏覽器開啟並再試一次":"音效未能播放，請點右上角喇叭重試")
   };
   try{
    player ||= new Audio();
@@ -84,7 +84,7 @@ function createClubSound({allowed,changed,notice}){
      stopTimer=setTimeout(()=>{if(id===attempt)player.pause()},k==="tile"?710:480)
     }
     mediaReady=true;failed=false;update();
-    if(test)notice("正在試聽，請確認手機媒體音量")
+    if(retry)notice("已開啟音效")
    },failure)
   }catch{failure()}
  }
@@ -120,18 +120,18 @@ function createClubSound({allowed,changed,notice}){
   const timer=setTimeout(once,400);
   loading.get(k).then(once)
  }
- function listen(k){
+ function enableMedia(k){
   if(!allowed())return notice("聊天室音效由擁有者關閉");
   halt();activated=true;muted=false;failed=false;native=true;mediaReady=false;
   media(k,false,true);update()
  }
  function toggle(k){
   if(!allowed())return notice("聊天室音效由擁有者關閉");
-  if(muted||!ready()){listen(k);return}
+  if(muted||!ready()){enableMedia(k);return}
   muted=true;halt();update();notice("本機靜音")
  }
  function gesture(e){
-  if(e.target?.closest?.("#audio,#listen"))return;
+  if(e.target?.closest?.("#audio"))return;
   unlock();
   if(native&&!mediaReady&&canPlay()&&e.type==="click"&&e.target?.closest?.("#primary,[data-chip],#secondary")){
    media(currentCue(),true)
@@ -150,5 +150,5 @@ function createClubSound({allowed,changed,notice}){
   if(document.hidden){halt();mediaReady=false;update()}
   else if(activated)unlock()
  });
- return {play,toggle,listen,update,ready,unlock}
+ return {play,toggle,update,unlock}
 }

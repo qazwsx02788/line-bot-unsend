@@ -40,9 +40,9 @@ function table({ios=false,fail=false,suspended=false,blocked=false}={}){
   assert.equal(x.output[1][3],.5);
   x.sound.toggle("tile");x.sound.play("dice");
   assert.equal(x.output.length,2);
-  x.sound.listen("dice");await next();
+  x.sound.toggle("dice");await next();
   assert.equal(x.output[2][0],"media");
-  x.off();x.sound.listen("tile");x.sound.play("deal");
+  x.off();x.sound.toggle("tile");x.sound.play("deal");
   assert.equal(x.output.length,3)
  }
  for(const settings of [{fail:true},{ios:true}]){
@@ -54,7 +54,7 @@ function table({ios=false,fail=false,suspended=false,blocked=false}={}){
   assert.equal(x.output.length,1)
  }
  const x=table({blocked:true});
- x.sound.listen("tile");await next();
+ x.sound.toggle("tile");await next();
  assert.ok(x.icon().failed);assert.ok(x.messages.length);
  console.log("Audio activation, retry, short clips, mute and fallback OK");
 })()

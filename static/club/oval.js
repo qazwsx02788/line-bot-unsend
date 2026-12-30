@@ -190,6 +190,8 @@ const Oval = (() => {
   const py=wide||flat?y:y+(base?1:-1)*(ch*.54+gap*.7);
   const cx=flat?x+w*.5-area*.5:x,cy=wide||flat?y:y+(base?-1:1)*(badge*.5+gap*.6);
   const a=badge*.47,left=px-plateW/2,ax=left+a;
+  frame.anchors.push({speaker:p.speaker,me:p.me,x:ax,y:py,r:a,
+   edge:wide?left+plateW:x+w/2,side:!base&&y>h/2});
   const total=runningTotal(p,frame.playing);
   const triple=!!s.banker;
   const nameSize=clamp(9,badge*(triple?.29:.34),17);
@@ -337,8 +339,11 @@ const Oval = (() => {
     c.restore()
    }
   }
+  frame.anchors=[];
   for(const spot of spots)showSeat(c,s,spot,frame,image,reduced)
  }
+ let seatListener;
+ function onSeats(fn){seatListener=fn}
  let layer,ratio,model,game,frame,request=0;
  const images=new Map();
  function getImage(key){
@@ -365,6 +370,7 @@ const Oval = (() => {
   const c=el.getContext("2d");
   c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,el.width,el.height);c.drawImage(layer,0,0);
   c.scale(ratio,ratio);paint(c,w,h,model,game,frame,getImage,window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  seatListener?.(frame.anchors,w,h);
   if(frame.rack){
    const el=document.getElementById("rack");
    el.style.left=frame.rack.x+"px";el.style.top=frame.rack.y+"px";
@@ -381,11 +387,12 @@ const Oval = (() => {
    }
   }
   model=s;game=mode;frame=current;
+  if(!model)seatListener?.([],0,0);
   if(!request)draw()
  }
  if(typeof window!=="undefined"&&window.addEventListener){
   window.addEventListener("resize",draw);
   if(window.ResizeObserver)new ResizeObserver(draw).observe(document.getElementById("oval"))
  }
- return {update,clock,status,layout,surface,paint,runningTotal}
+ return {update,clock,status,layout,surface,paint,runningTotal,onSeats}
 })();

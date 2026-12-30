@@ -26,7 +26,8 @@ $("helpBtn").onclick=()=>modal("玩法 · "+games[mode][0],({
  half:"52 張，含莊最多 10 人。每人一張暗牌，補牌公開。A 算 1，2 到 10 照牌面，J、Q、K 各半點。閒家依序要牌或停牌，莊家最後。每次有 30 秒，逾時停牌。試玩不限時。\n\n一般比點 1 倍，十點半 2 倍，五張沒爆叫過五關 5 倍，五張正好十點半叫五張半 10 倍。越後面的牌型越大。同牌型比點，同點莊贏。莊閒都按贏家倍率，取一種。閒家爆牌只輸原注，即使莊家也爆。\n\n滿五張或到十點半自動停牌，超過就爆牌。押 $100 過五關勝出贏 $500。",
  dice:"按「擲骰子」全桌同步看結果。擲骰子不記帳。"
 })[mode]+(mode==="dice"?"":"\n\n每局重新下注，封盤前能改注。封盤後從莊家下一位順時針開牌，依下注順序逐家翻牌，莊家最後開。群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩由四位電腦陪玩，不入帳。"));
-const tableChat=createTableChat({bearer:()=>token});
+const tableChat=createTableChat({bearer:()=>token,notice:toast});
+Oval.onSeats(tableChat.position);
 const gameSound=createClubSound({
  allowed:()=>!!state?.sound,
  notice:toast,
@@ -34,15 +35,12 @@ const gameSound=createClubSound({
   const icon=$("audio");
   icon.firstElementChild.firstElementChild.setAttribute("href",!enabled||muted||failed?"#mute":"#sound");
   icon.setAttribute("aria-label",!enabled?"群組已關閉音效":muted||!ready?"開啟音效":"靜音");
-  $("listen").classList.toggle("blocked",failed);
-  $("listen").textContent=failed?"重試":"試聽";
-  $("listen").disabled=!enabled
+  icon.classList.toggle("blocked",failed&&enabled)
  }
 });
 function cue(){return mode==="tile"?"tile":mode==="dice"?"dice":"deal"}
 function play(k,short=false){gameSound.play(k,short)}
 $("audio").onclick=()=>gameSound.toggle(cue());
-$("listen").onclick=()=>gameSound.listen(cue());
 async function api(op,extra={}){
  const controller=new AbortController(), t=setTimeout(()=>controller.abort(),14000);
  try{
@@ -345,7 +343,6 @@ function render(){
   if(s.mine)button("secondary","退注",()=>move("cancel"))
  }
  $("note").textContent=dice?"自由擲骰，不影響牌桌帳目。":mode==="half"?"J、Q、K 各半點。五張沒爆是過五關，五張剛好 10.5 是五張半。同點莊贏，閒家爆牌只輸原注。":mode==="niu"?"牛牛 3 倍，牛 8、牛 9 為 2 倍，同分平手。":"對子勝散牌，白板對最大。";
- if(s.sound&&!gameSound.ready()&&open&&!done) $("note").textContent+=" 沒聲音請點右上角「試聽」。";
  if(s.practice&&!dice)$("note").textContent+="　電腦陪玩，試玩不記帳。";
  $("people").hidden=dice||!s.seats.length;
  $("sum").textContent=s.bets+" 人下注　共 "+cash(s.stake);

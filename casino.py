@@ -7,6 +7,7 @@ import time
 import animation
 import games
 import ledger
+import table_chat
 import tenhalf
 
 MODES = {"niu": "妞妞", "tile": "推筒子", "half": "十點半"}
@@ -354,6 +355,7 @@ def view(r, u, practice=False, visitors=None):
             {
                 "name": name(r, uid),
                 "me": uid == u,
+                "speaker": table_chat.speaker(t["id"], uid),
                 "host": uid == host,
                 "photo": visitors.get(uid) if uid in ring else None,
                 "seated": uid in ring,

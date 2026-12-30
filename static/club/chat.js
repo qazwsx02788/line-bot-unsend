@@ -1,10 +1,75 @@
 "use strict";
-function createTableChat({bearer}){
+function createTableChat({bearer,notice}){
  const $=id=>document.getElementById(id);
  const panel=$("chat"),feed=$("feed"),input=$("words"),mic=$("mic"),review=$("review");
  let room=null,demo=false,rows=[],lastStamp=0,unread=0,generation=0;
  let recording,deadline,draft,preview,player,source,playing,sending=false,asking=false,micAttempt=0;
- const info=message=>{$("chatAlert").textContent=message};
+ const info=message=>{
+  $("chatAlert").textContent=message;
+  if(message&&!panel.open)notice?.(message)
+ };
+ const speech=$("speech"),popups=new Map();
+ let anchors=[],width=0,height=0,demoSeq=0;
+ function drop(key){
+  const item=popups.get(key);
+  if(!item)return;
+  clearTimeout(item.timer);
+  if(playing===item.btn)stopPlayer();
+  item.btn.remove();popups.delete(key)
+ }
+ function position(seats,w,h){
+  anchors=seats;width=w;height=h;
+  let floating;
+  for(const {row,btn} of popups.values()){
+   const a=anchors.find(s=>row.me?s.me:row.speaker&&s.speaker===row.speaker);
+   if(!a){
+    // Dice and spectators have no avatar to point at.
+    if(floating)floating.hidden=true;
+    floating=btn;btn.hidden=false;
+    if(btn.dataset.tail!=="none"){
+     btn.dataset.tail="none";btn.removeAttribute("style")
+    }
+    continue
+   }
+   btn.hidden=false;
+   const reverse=a.side&&a.x>w/2;
+   const start=a.x+(reverse?-1:1)*(a.r+6);
+   // Side avatars sit on the left edge of both nameplates. Split the
+   // available space between facing avatars, not at the table centre.
+   const opposite=a.side&&seats.find(b=>b.side&&b.y===a.y&&b!==a);
+   const end=opposite?(opposite.x+a.x)/2:a.side?w/2:a.edge;
+   const limit=Math.floor(Math.min(198,Math.abs(end-start)-2));
+   const top=Math.round(Math.max(24,Math.min(h-24,a.y)));
+   const tail=reverse?"right":"left";
+   const css=Math.round(reverse?w-start:start)+"px";
+   if(btn.dataset.tail===tail&&btn.style[tail]===css&&btn.style.top===top+"px"&&btn.style.maxWidth===limit+"px")continue;
+   btn.dataset.tail=tail;btn.style.left=btn.style.right="";
+   btn.style[tail]=css;btn.style.top=top+"px";btn.style.maxWidth=limit+"px"
+  }
+ }
+ function popup(row,age){
+  const lifetime=row.voice?12000:8500;
+  if(age>=lifetime)return;
+  const key=row.me?"self":row.speaker||row.id;
+  drop(key);
+  const btn=document.createElement("button"),who=document.createElement("strong"),body=document.createElement("span");
+  btn.className="speech"+(row.me?" mine":"");
+  who.textContent=(row.me?"你":row.name)+(row.host?" · 莊":"");
+  body.textContent=row.voice?"▶ 語音":row.text;
+  btn.append(who,body);
+  btn.onclick=row.voice?()=>listen(row,btn):()=>{
+   $("chatBtn").onclick();row.element.scrollIntoView({block:"center"})
+  };
+  const item={row,btn};
+  function expire(){
+   if(playing===btn||document.activeElement===btn&&btn.matches(":focus-visible")){
+    item.timer=setTimeout(expire,1000);return
+   }
+   drop(key)
+  }
+  item.timer=setTimeout(expire,lifetime-age);
+  popups.set(key,item);speech.append(btn);position(anchors,width,height)
+ }
  function badge(){
   if(panel.open)unread=0;
   $("unread").hidden=!unread;$("unread").textContent=String(unread)
@@ -12,7 +77,7 @@ function createTableChat({bearer}){
  function stopPlayer(){
   if(player)player.pause();
   if(source)URL.revokeObjectURL(source);
-  if(playing)playing.textContent="▶　播放語音";
+  if(playing)(playing.lastElementChild||playing).textContent=playing.lastElementChild?"▶ 語音":"▶　播放語音";
   player=source=playing=null
  }
  function controls(){
@@ -45,6 +110,8 @@ function createTableChat({bearer}){
  }
  function reset(){
   generation++;if(panel.open)panel.close();
+  for(const key of popups.keys())drop(key);
+  position([],0,0);
   asking=sending=false;stopPlayer();abortRecording();discard();
   input.value="";rows=[];lastStamp=0;unread=0;room=null;
   feed.replaceChildren();info("");badge();controls();$("chatBtn").disabled=true
@@ -65,7 +132,8 @@ function createTableChat({bearer}){
  }
  async function listen(row,button){
   if(playing===button){stopPlayer();return}
-  stopPlayer();playing=button;button.textContent="載入中…";info("");
+  const label=button.lastElementChild||button;
+  stopPlayer();playing=button;label.textContent="載入中…";info("");
   if(preview)review.pause();
   const mine=new Audio();
   player=mine;
@@ -73,18 +141,18 @@ function createTableChat({bearer}){
    // First tap loads the protected clip. Keep a native player available
    // for a second tap if a webview disallows delayed playback.
    const clip=row.file||await request({clip:row.id},true);
-   if(player!==mine||!panel.open)return;
+   if(player!==mine)return;
    source=URL.createObjectURL(clip);mine.src=source;
-   button.textContent="■　停止播放";
+   label.textContent="■ 停止";
    mine.onended=()=>{if(player===mine)stopPlayer()};
    await mine.play()
   }catch(e){
    if(player!==mine)return;
    if(source&&e.name==="NotAllowedError"){
-    button.textContent="▶　點我播放";button.onclick=()=>{
+    label.textContent="▶ 播放";button.onclick=()=>{
      if(player!==mine){button.onclick=()=>listen(row,button);listen(row,button);return}
-     button.onclick=()=>listen(row,button);button.textContent="■　停止播放";
-     mine.play().catch(()=>{stopPlayer();info("手機無法播放這段錄音。")})
+     button.onclick=()=>listen(row,button);label.textContent="■ 停止";
+     mine.play().catch(()=>{if(player===mine){stopPlayer();info("手機無法播放這段錄音。")}})
     }
    }else{stopPlayer();info(e.message||"語音讀取失敗。")}
   }
@@ -106,9 +174,11 @@ function createTableChat({bearer}){
    else{msg.className="bubble";msg.textContent=row.text}
    entry.append(who,msg);row.element=entry;
    if(!rows.length&&feed.firstChild?.tagName==="P")feed.replaceChildren();
-   feed.append(entry)
+   feed.append(entry);
+   popup(row,Math.max(0,(lastStamp-row.at)*1000))
   }
   for(const old of existing.values()){
+   for(const [key,item] of popups)if(item.row.id===old.id)drop(key);
    if(playing&&old.element.contains(playing))stopPlayer();
    old.element.remove()
   }
@@ -138,7 +208,7 @@ function createTableChat({bearer}){
  }
  $("chatBtn").onclick=()=>{
   if(!room)return;
-  panel.showModal();badge();feed.scrollTop=feed.scrollHeight
+  stopPlayer();panel.showModal();badge();feed.scrollTop=feed.scrollHeight
  };
  $("turnHint").onclick=$("chatClose").onclick=()=>panel.close();
  panel.addEventListener("close",()=>{
@@ -175,7 +245,7 @@ function createTableChat({bearer}){
     const blob=new Blob(parts,{type:rec.mimeType||mimeType||parts[0]?.type});
     if(!blob.size||blob.size>640*1024){info("錄音無法傳送，請重錄一段較短的語音。");controls();return}
     draft=blob;preview=URL.createObjectURL(blob);review.src=preview;
-    info("先試聽，按送出才會傳送。");controls()
+    info("錄音完成，按送出才會傳送。");controls()
    };
    rec.start();recording=rec;
    const start=Date.now();
@@ -184,7 +254,7 @@ function createTableChat({bearer}){
     if(remaining<=0){if(rec.state!=="inactive")rec.stop();clearInterval(deadline)}
     else mic.textContent="停止 · "+remaining+" 秒"
    };
-   tick();deadline=setInterval(tick,200);info("錄音中，點停止後可先試聽。")
+   tick();deadline=setInterval(tick,200);info("錄音中，點停止後可確認或刪除。")
   }catch{
    stream?.getTracks().forEach(t=>t.stop());
    if(generation===revision&&attempt===micAttempt)info("無法使用麥克風。請檢查權限，或改用手機瀏覽器。")
@@ -199,17 +269,18 @@ function createTableChat({bearer}){
   sending=true;controls();info("");
   try{
    if(demo){
-    const row={id:String(Date.now()),at:Date.now()/1000,me:true,text,voice:!!file,file};
+    const row={id:String(++demoSeq),at:Date.now()/1000,me:true,text,voice:!!file,file};
     show([...rows.slice(-29),row])
    }else{
     const batch=await request(file||{text});
     if(revision!==generation)return;
     accept(batch)
    }
-   discard();input.value="";feed.scrollTop=feed.scrollHeight
+   discard();input.value="";feed.scrollTop=feed.scrollHeight;
+   if(panel.open)panel.close()
   }catch(e){
    if(revision===generation)info(e.name==="AbortError"?"連線中斷，請先確認訊息是否送出。":e.message)
   }finally{if(revision===generation){sending=false;controls()}}
  };
- return {receive,reset}
+ return {receive,reset,position}
 }

@@ -702,6 +702,11 @@ def test_table_chat_isolated(chat, ext, codec, tmp_path):
         and not state["chat"]["items"][0]["me"]
     )
     assert A not in dump(state) and B not in dump(state)
+    speaker = state["chat"]["items"][0]["speaker"]
+    assert speaker == message.json["items"][0]["speaker"]
+    assert speaker == next(p for p in state["seats"] if not p["me"])["speaker"]
+    assert speaker != next(p for p in state["seats"] if p["me"])["speaker"]
+    assert speaker != table_chat.speaker("another", A)
     path = tmp_path / ("sample." + ext)
     subprocess.run(
         [
