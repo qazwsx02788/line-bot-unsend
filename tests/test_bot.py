@@ -650,3 +650,89 @@ def test_half_invite(chat, monkeypatch):
     assert "game=half" in dump(chat("十點半", gid=None))
     code = next(iter(bot.store.read()["invites"]))
     assert "?game=half#ticket=" in dump(chat("入桌 " + code, A, None))
+
+
+@pytest.mark.parametrize(
+    "ext,codec", [("webm", "libopus"), ("mp4", "aac"), ("ogg", "libopus")]
+)
+def test_table_chat_isolated(chat, ext, codec, tmp_path):
+    import subprocess
+    import time
+
+    import imageio_ffmpeg
+
+    import table_chat
+
+    chat("開通")
+
+    def visit(db):
+        return [club.session(db, G, who, time.time()) for who in (A, B)]
+
+    one, two = bot.store.mutate(visit)
+    tid = one["state"]["id"]
+
+    def req(who, table=tid, **opts):
+        return chat.client.post(
+            "/club/chat",
+            headers={"Authorization": "Bearer " + who["token"], "X-Table": table},
+            **opts,
+        )
+
+    assert req(one, "wrong", json={"text": "hi"}).status_code == 403
+    assert req({"token": "demo-123"}, json={"text": "hi"}).status_code == 403
+    assert req(one, json={"text": " " * 5}).status_code == 400
+    assert req(one, json={"text": "a" * 201}).status_code == 400
+    assert (
+        req(
+            one, data=b"invalid voice", content_type="application/octet-stream"
+        ).status_code
+        == 400
+    )
+    text = "桌聊測試 <b>123</b>"
+    message = req(one, json={"text": text, "name": "fake"})
+    assert message.json["items"][0]["me"] and message.json["items"][0]["name"] != "fake"
+    assert req(one, json={"text": "spam"}).status_code == 400
+    state = chat.client.post(
+        "/club/api",
+        headers={"Authorization": "Bearer " + two["token"]},
+        json={"op": "state"},
+    ).json["state"]
+    assert (
+        state["chat"]["items"][0]["text"] == text
+        and not state["chat"]["items"][0]["me"]
+    )
+    assert A not in dump(state) and B not in dump(state)
+    path = tmp_path / ("sample." + ext)
+    subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-v",
+            "error",
+            "-i",
+            "static/sfx/deal.mp3",
+            "-t",
+            "1",
+            "-c:a",
+            codec,
+            str(path),
+        ],
+        check=True,
+    )
+    res = req(two, data=path.read_bytes(), content_type="application/octet-stream")
+    assert res.status_code == 200, res.json
+    item = res.json["items"][-1]
+    assert item["voice"] and item["me"]
+    mid = item["id"]
+    voice = req(one, json={"clip": mid})
+    assert (
+        voice.content_type == "audio/mpeg"
+        and len(voice.data) > 2000
+        and "no-store" in voice.headers["Cache-Control"]
+    )
+    assert text not in dump(bot.store.read()) and mid not in dump(bot.store.read())
+    assert not table_chat.clip(("another", tid), mid)
+    assert not table_chat.clip((G, "another"), mid)
+    chat("網頁關")
+    assert req(one, json={"clip": mid}).status_code == 403
+    table_chat.prune(time.time() + 1000)
+    assert not table_chat.clip((G, tid), mid)

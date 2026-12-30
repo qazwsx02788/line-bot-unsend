@@ -14,6 +14,7 @@ import requests
 from flask import jsonify, request, send_from_directory
 
 import casino
+import table_chat
 from store import room
 from views import BASE, panel, text
 
@@ -205,7 +206,9 @@ def group_view(db, gid, uid, now):
         and v.get("seen", 0) > now - 75
         and v["uid"] not in db["blocked"]
     }
-    return casino.view(db["groups"][gid], uid, visitors=visitors)
+    view = casino.view(db["groups"][gid], uid, visitors=visitors)
+    view["chat"] = table_chat.snapshot((gid, view["id"]), uid)
+    return view
 
 
 def session(db, gid, uid, now, photo=None):
@@ -288,7 +291,7 @@ def register(app, storage):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.line-scdn.net; script-src 'self' https://static.line-scdn.net; connect-src 'self' https://*.line.me https://*.line-scdn.net https://*.line.biz; frame-ancestors 'none'; base-uri 'none'"
+            "default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.line-scdn.net; script-src 'self' https://static.line-scdn.net; connect-src 'self' https://*.line.me https://*.line-scdn.net https://*.line.biz; frame-ancestors 'none'; base-uri 'none'"
         )
         return response
 
@@ -301,6 +304,61 @@ def register(app, storage):
     @app.get("/club/config")
     def config():
         return jsonify(liff=LIFF)
+
+    @app.post("/club/chat")
+    def chat_post():
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        tid = request.headers.get("X-Table", "")
+
+        def member_at_table():
+            db = storage().read()
+            row = db.get("visits", {}).get(digest(token))
+            now = time.time()
+            if not row or row["exp"] <= now or row["uid"] in db["blocked"]:
+                return None
+            r = db["groups"].get(row["gid"])
+            if not enabled(r):
+                return None
+            t = r.get("club", {})
+            if t.get("id") != tid or t.get("until", now + 1) <= now:
+                return None
+            return (
+                (row["gid"], tid),
+                row["uid"],
+                casino.name(r, row["uid"]),
+                row["uid"] == t.get("owner"),
+            )
+
+        visitor = member_at_table()
+        if not visitor:
+            return jsonify(error="牌桌已變更或連線失效。"), 403
+        if not request.content_length or request.content_length > table_chat.MAX_UPLOAD:
+            return jsonify(error="錄音太大，請縮短再試。"), 413
+        try:
+            if request.is_json:
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict):
+                    return "", 400
+                if "clip" in data:
+                    audio = table_chat.clip(visitor[0], data["clip"])
+                    if not audio:
+                        return jsonify(error="這段語音已過期。"), 404
+                    response = app.response_class(audio, mimetype="audio/mpeg")
+                    response.headers["X-Content-Type-Options"] = "nosniff"
+                else:
+                    response = jsonify(table_chat.post(*visitor, text=data.get("text")))
+            elif request.mimetype == "application/octet-stream":
+                audio = table_chat.voice_mp3(request.get_data(cache=False))
+                visitor = member_at_table()
+                if not visitor:
+                    return jsonify(error="連線已結束。"), 403
+                response = jsonify(table_chat.post(*visitor, audio=audio))
+            else:
+                return "", 415
+        except table_chat.ChatError as err:
+            return jsonify(error=str(err)), 400
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.post("/club/api")
     def web_move():

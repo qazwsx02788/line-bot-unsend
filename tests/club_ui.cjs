@@ -8,6 +8,7 @@ const ctx=new Proxy({measureText:s=>({width:s.length*10}),drawImage:i=>{if(i.src
  createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})},
  {get:(target,key)=>target[key]??(()=>{})});
 class Node{
+ addEventListener(){}
  get clientWidth(){return 370}
  get clientHeight(){return 430}
  getContext(){return ctx}
@@ -32,13 +33,21 @@ const context={document,location:{hash:'',search:''},URLSearchParams,window:{inn
  Date:{now:()=>now},Image:class{naturalWidth=150},audio,
  requestAnimationFrame:fn=>{frames.set(++id,fn);return id},cancelAnimationFrame:k=>frames.delete(k),
 fetch:async(path,opts)=>{
+ if(path.startsWith("/static/sfx/"))return {ok:true,arrayBuffer:async()=>path.split("/").at(-1).split(".")[0]};
  const input=JSON.parse(opts.body);calls.push(input);
  const next=recordings.shift();assert.equal(input.op,next.op);
  if(input.op==='confirm')assert.deepEqual(input.pick,next.pick);
+ if(input.op==='bet'&&next.state.deal)now=next.state.deal.start-200;
  if(next.state.reveal)now=next.state.reveal.start-350;
  return {ok:true,json:async()=>({token:"demo-this",state:next.state})}
 }};
-vm.runInNewContext(fs.readFileSync('static/club/oval.js','utf8'),context);
+for(const f of ["chat","sound","oval"])vm.runInNewContext(fs.readFileSync('static/club/'+f+'.js','utf8'),context);
+context.window.AudioContext=class{
+ state="running";currentTime=0;
+ decodeAudioData(data){return Promise.resolve(data)}
+ createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){}}}
+ createBufferSource(){return {connect(){},start(){audio.push(this.buffer)}}}
+};
 vm.runInNewContext(fs.readFileSync('static/club/table.js','utf8'),context);
 const get=k=>ids.get(k);
 function checkTurns(){
@@ -69,9 +78,8 @@ function checkTurns(){
  assert.equal(get('primary').disabled,false);
 }
 setImmediate(async()=>{
- vm.runInNewContext(`started=true;sounds.tile='tile';sounds.deal='deal';sounds.dice='dice';
-   audioCtx={currentTime:0,createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){}}),
-    createBufferSource:()=>({connect(){},start(){audio.push(this.buffer)}})}`,context);
+ vm.runInNewContext("gameSound.unlock()",context);
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(get('primary').textContent,'下注並發牌');
  assert.match(get('counter').textContent,/52/);
  assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','half','dice']);
@@ -119,10 +127,14 @@ setImmediate(async()=>{
      assert.equal(get('odds').hidden,false);
      await get("primary").onclick();await new Promise(resolve=>setImmediate(resolve));
      const halfDeal=vm.runInNewContext('state.deal',context);
+     audio.length=0;
+     advance(halfDeal.start+100);
+     assert.deepEqual(audio,['deal']);
      advance(halfDeal.start+halfDeal.duration+1);
      assert.equal(get('primary').textContent,'要牌');
      assert.equal(get('secondary').textContent,'停牌');
      await get('primary').onclick();
+     assert.deepEqual(audio,['deal','deal']);
      if(vm.runInNewContext('state.half',context))await get('secondary').onclick();
      checkTurns();
      continue
@@ -130,6 +142,7 @@ setImmediate(async()=>{
     assert.equal(get('primary').textContent,b.dataset.mode==='dice'?'擲骰子':'下注並開牌');
     await get('primary').onclick();await new Promise(resolve=>setImmediate(resolve));
     if(b.dataset.mode==='tile')checkTurns();
+    if(b.dataset.mode==='dice')assert.equal(audio.at(-1),'dice');
     assert.match(get('verdict').textContent,b.dataset.mode==='tile'?/\$/:/點/);
  }
  assert.deepEqual(recordings,[]);

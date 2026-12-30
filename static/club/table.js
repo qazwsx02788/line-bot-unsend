@@ -4,8 +4,8 @@ const games = {niu:["妞妞","NIU NIU"],tile:["推筒子","TILES"],half:["十點
 const fmt = x => Number(x).toLocaleString("zh-TW",{maximumFractionDigits:2});
 const cash=x=>"$"+fmt(Math.abs(x));
 const signed=x=>(x>0?"+":x<0?"−":"")+cash(x);
-let token="", state=null, mode="niu", busy=false, poll=false, revision=0, lastRoll="", started=false, muted=false, toastTime, timer, audioCtx;
-const sounds={};
+let token="", state=null, mode="niu", busy=false, poll=false, revision=0, lastRoll="", toastTime, timer;
+
 const liveLink=location.hash.includes("ticket=")||location.search.includes("room=")||location.search.includes("liff.");
 const halfEntry=new URLSearchParams(location.search).get("game")==="half";
 const practiceKey=halfEntry?"royale.demo.half":"royale.demo", liveKey="royale.visit";
@@ -26,35 +26,23 @@ $("helpBtn").onclick=()=>modal("玩法 · "+games[mode][0],({
  half:"52 張，含莊最多 10 人。每人一張暗牌，補牌公開。A 算 1，2 到 10 照牌面，J、Q、K 各半點。閒家依序要牌或停牌，莊家最後。每次有 30 秒，逾時停牌。試玩不限時。\n\n一般比點 1 倍，十點半 2 倍，五張沒爆叫過五關 5 倍，五張正好十點半叫五張半 10 倍。越後面的牌型越大。同牌型比點，同點莊贏。莊閒都按贏家倍率，取一種。閒家爆牌只輸原注，即使莊家也爆。\n\n滿五張或到十點半自動停牌，超過就爆牌。押 $100 過五關勝出贏 $500。",
  dice:"按「擲骰子」全桌同步看結果。擲骰子不記帳。"
 })[mode]+(mode==="dice"?"":"\n\n每局重新下注，封盤前能改注。封盤後從莊家下一位順時針開牌，依下注順序逐家翻牌，莊家最後開。群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩由四位電腦陪玩，不入帳。"));
-function unlock(){
- started=true;
- try{
-  audioCtx ||= new (window.AudioContext||window.webkitAudioContext)();
-  if(audioCtx.state!=="running")audioCtx.resume().catch(()=>{});
-  if(!sounds.loading){
-   sounds.loading=true;
-   for(const k of ["deal","tile","dice"]){
-    fetch("/static/sfx/"+k+".mp3").then(r=>r.arrayBuffer()).then(b=>audioCtx.decodeAudioData(b)).then(b=>sounds[k]=b).catch(()=>{});
-   }
-  }
- }catch{}
-}
-function play(k,short=false){
- if(!started||muted||!state.sound||!audioCtx)return;
- if(sounds[k]){const src=audioCtx.createBufferSource();src.buffer=sounds[k];if(short){
-  const gain=audioCtx.createGain(),t=audioCtx.currentTime;
-  gain.gain.setValueAtTime(.88,t);gain.gain.setValueAtTime(.88,t+.53);gain.gain.linearRampToValueAtTime(0,t+.68);
-  src.connect(gain);gain.connect(audioCtx.destination);src.start(t,0,.7)
- }else{src.connect(audioCtx.destination);src.start()}}
- else if(!short){const a=new Audio("/static/sfx/"+k+".mp3");a.play().catch(()=>{})}
-}
-document.addEventListener("pointerdown",unlock,{passive:true});
-document.addEventListener("keydown",unlock);
-function audioIcon(){$("audio").firstElementChild.firstElementChild.setAttribute("href",muted||!state?.sound?"#mute":"#sound")}
-$("audio").onclick=()=>{
- if(!state?.sound)return toast("聊天室音效由擁有者關閉");
- muted=!muted;audioIcon();toast(muted?"本機靜音":"本機音效已開啟");if(!muted)play("tile");
-};
+const tableChat=createTableChat({bearer:()=>token});
+const gameSound=createClubSound({
+ allowed:()=>!!state?.sound,
+ notice:toast,
+ changed:({enabled,muted,ready,failed})=>{
+  const icon=$("audio");
+  icon.firstElementChild.firstElementChild.setAttribute("href",!enabled||muted||failed?"#mute":"#sound");
+  icon.setAttribute("aria-label",!enabled?"群組已關閉音效":muted||!ready?"開啟音效":"靜音");
+  $("listen").classList.toggle("blocked",failed);
+  $("listen").textContent=failed?"重試":"試聽";
+  $("listen").disabled=!enabled
+ }
+});
+function cue(){return mode==="tile"?"tile":mode==="dice"?"dice":"deal"}
+function play(k,short=false){gameSound.play(k,short)}
+$("audio").onclick=()=>gameSound.toggle(cue());
+$("listen").onclick=()=>gameSound.listen(cue());
 async function api(op,extra={}){
  const controller=new AbortController(), t=setTimeout(()=>controller.abort(),14000);
  try{
@@ -75,7 +63,7 @@ function stop(msg){
  if($("totals").open)$("totals").close();
  $("netRows").replaceChildren();$("myNet").textContent="";
  clearInterval(timer);clearInterval(countdown);$("rack").hidden=true;$("rack").replaceChildren();clearTimeout(nextTimer);cancelAnimationFrame(animationId);Oval.update(null);
- $("hall").classList.toggle("seated",false);state=null;token="";$("verdict").textContent=msg;$("room").textContent="未連線";
+ $("hall").classList.toggle("seated",false);state=null;tableChat.reset();gameSound.update();token="";$("verdict").textContent=msg;$("room").textContent="未連線";
  for(const k of ["people","stakes","exit","logout","secondary","count"])$(k).hidden=true;
  $("stage").replaceChildren();$("note").textContent="多人遊玩請在 LINE 群組輸入「遊戲廳」領取個人入場券。";
  button("primary","單人試玩",()=>location.replace("/club?demo=1"));
@@ -86,6 +74,7 @@ async function sync(){
  try{
  const s=await api("state");
  if(revision===current&&!busy){
+   tableChat.receive(s);
    if(JSON.stringify(s)!==JSON.stringify(state)){state=s;render()}
    $("room").textContent="群組連線"
  }
@@ -323,7 +312,8 @@ function render(){
  clearTimeout(nextTimer);clearInterval(countdown);
  $("rack").hidden=true;$("rack").replaceChildren();
  $("stage").className=mode;
- const playing=stage(s,dice);audioIcon();
+ tableChat.receive(s);gameSound.update();
+ const playing=stage(s,dice);
  const wait=s.waitUntil*1000-clockNow();
  $("exit").disabled=!!s.deal||playing||wait>0;
  if(wait>0&&!playing&&s.host)nextTimer=setTimeout(()=>{if(state===s&&!busy)render()},wait+80);
@@ -355,7 +345,7 @@ function render(){
   if(s.mine)button("secondary","退注",()=>move("cancel"))
  }
  $("note").textContent=dice?"自由擲骰，不影響牌桌帳目。":mode==="half"?"J、Q、K 各半點。五張沒爆是過五關，五張剛好 10.5 是五張半。同點莊贏，閒家爆牌只輸原注。":mode==="niu"?"牛牛 3 倍，牛 8、牛 9 為 2 倍，同分平手。":"對子勝散牌，白板對最大。";
- if(!s.practice&&!started&&open&&!s.host&&!done) $("note").textContent+=" 點選籌碼即可啟用音效。";
+ if(s.sound&&!gameSound.ready()&&open&&!done) $("note").textContent+=" 沒聲音請點右上角「試聽」。";
  if(s.practice&&!dice)$("note").textContent+="　電腦陪玩，試玩不記帳。";
  $("people").hidden=dice||!s.seats.length;
  $("sum").textContent=s.bets+" 人下注　共 "+cash(s.stake);

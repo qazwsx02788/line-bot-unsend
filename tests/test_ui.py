@@ -10,6 +10,12 @@ import club
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is optional")
+@pytest.mark.parametrize("suite", ["chat", "sound"])
+def test_table_features(suite):
+    subprocess.run(["node", f"tests/club_{suite}.cjs"], check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is optional")
 def test_frontend_with_api_fixtures():
     client = app.app.test_client()
     token = ""

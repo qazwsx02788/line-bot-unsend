@@ -5,9 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#100e23">
 <title>聚樂所 · Grand Royale</title>
-<link rel="stylesheet" href="/static/club/royale.css?v=260">
+<link rel="stylesheet" href="/static/club/royale.css?v=270">
+<link rel="stylesheet" href="/static/club/chat.css?v=270">
+<script src="/static/club/sound.js?v=270" defer></script>
+<script src="/static/club/chat.js?v=270" defer></script>
 <script src="/static/club/oval.js?v=260" defer></script>
-<script src="/static/club/table.js?v=260" defer></script>
+<script src="/static/club/table.js?v=270" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -25,6 +28,8 @@
 <button data-mode="niu" class="on">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="half">十點半</button><button data-mode="dice">骰子</button>
 </nav>
 <div class="tools"><span id="room">連線中</span>
+<button id="chatBtn" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M7 11h.2m4.7 0h.2m4.7 0h.2"/></svg>桌聊<sup id="unread" hidden></sup></button>
+<button id="listen" aria-label="試聽並啟用本機遊戲音效">試聽</button>
 <button id="audio" aria-label="切換音效"><svg><use href="#sound"/></svg></button>
 <button id="helpBtn" aria-label="玩法說明"><svg><use href="#help"/></svg></button></div>
 </header>
@@ -68,6 +73,19 @@
 <footer><span id="identity"></span><button id="exit" hidden>結束牌桌</button><button id="logout" hidden>離開</button></footer>
 </main>
 <div id="toast" role="status" hidden></div>
+<dialog id="chat" aria-labelledby="chatTitle">
+<div class="chatHead"><h2 id="chatTitle">牌桌聊天</h2><button id="chatClose" aria-label="關閉桌聊">×</button></div>
+<button id="turnHint" hidden></button>
+<p id="chatScope"></p>
+<div id="feed" role="log" aria-live="polite"></div>
+<div id="chatAlert" role="status"></div>
+<div id="draft" hidden><audio id="review" controls preload="metadata"></audio><button id="discard">刪除</button></div>
+<form id="composer">
+<button id="mic" type="button">錄音</button>
+<input id="words" maxlength="200" aria-label="聊天訊息" placeholder="說點什麼…" autocomplete="off" enterkeyhint="send">
+<button id="sendChat">送出</button>
+</form>
+</dialog>
 <dialog id="totals" aria-labelledby="totalsTitle"><div class="modalBox">
 <h2 id="totalsTitle">本桌總輸贏</h2>
 <p id="through"></p>
