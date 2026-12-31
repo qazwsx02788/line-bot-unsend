@@ -1,5 +1,6 @@
 """Only explicit queries and Thai text are sent to public providers."""
 
+import logging
 import os
 import re
 import time
@@ -10,8 +11,10 @@ from functools import lru_cache
 import requests
 from bs4 import BeautifulSoup
 
+import tw_weather
 from views import JADE, label, panel, text
 
+logger = logging.getLogger(__name__)
 TZ = timezone(timedelta(hours=8))
 GOLD = "https://www.goldlegend.com/tw/price"
 LOCAL = "https://99golden.tw/"
@@ -19,6 +22,7 @@ BANK = "https://www.findrate.tw/JPY/"
 FX = "https://api.frankfurter.dev/v2/rate/JPY/TWD"
 GEO = "https://geocoding-api.open-meteo.com/v1/search"
 WEATHER = "https://api.open-meteo.com/v1/forecast"
+CWA = "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_T_{}.js"
 CITIES = {
     "台北": (25.0375, 121.5637),
     "新北": (25.012, 121.465),
@@ -51,7 +55,9 @@ def get(url, **params):
     result = requests.get(
         url,
         params=params,
-        timeout=(2.5, 4),
+        timeout=(1.5, 2.5)
+        if url in (WEATHER, GEO) or url.startswith("https://www.cwa.gov.tw/")
+        else (2.5, 4),
         headers={"User-Agent": "LineGroupBot/2.0 (+Taiwan price and weather lookup)"},
     )
     result.raise_for_status()
@@ -214,9 +220,10 @@ def query(cmd, q, bucket):
             source,
             url,
         )
-    pos = locate(q)
-    if pos is None:
-        return text("找不到這個台灣地點，請加上縣市或區名，例如「天氣台北市」。")
+    return weather(q)
+
+
+def meteo(pos):
     loc, lat, lon = pos
     now = get(
         WEATHER,
@@ -225,7 +232,17 @@ def query(cmd, q, bucket):
         current="temperature_2m,weather_code",
         timezone="Asia/Taipei",
     ).json()["current"]
+    at = datetime.fromisoformat(now["time"])
+    if not at.tzinfo:
+        at = at.replace(tzinfo=TZ)
+    if not -timedelta(minutes=5) <= datetime.now(TZ) - at <= timedelta(hours=2):
+        raise ValueError("stale weather")
+    temp = float(now["temperature_2m"])
+    if not -40 <= temp <= 60:
+        raise ValueError("invalid temperature")
     code = now["weather_code"]
+    if not isinstance(code, int) or not 0 <= code <= 99:
+        raise ValueError("invalid weather code")
     sky = (
         "晴朗"
         if code == 0
@@ -241,11 +258,65 @@ def query(cmd, q, bucket):
     )
     return info(
         "台灣天氣",
-        f"{loc}   {now['temperature_2m']}°C",
-        sky + "  ·  " + now["time"].replace("T", " "),
+        f"{loc}   {temp:g}°C",
+        sky + f"  ·  {at.astimezone(TZ):%Y-%m-%d %H:%M}",
         "Open-Meteo · 台灣時間",
         "https://open-meteo.com/",
     )
+
+
+def cwa(town):
+    data = get(CWA.format(town.county_id)).text
+    title, detail = tw_weather.conditions(data, town, datetime.now(TZ))
+    return info("台灣天氣", title, detail, "中央氣象署 · 台灣時間", town.url)
+
+
+def weather(q):
+    matches = tw_weather.towns(q)
+    if len(matches) > 1:
+        options = "、".join(t.full for t in matches)
+        return text(
+            f"有多個同名地區，請加上縣市，例如「天氣{matches[0].full}」。\n{options}"
+        )
+    if not matches:
+        pos = locate(q)
+        if pos is None:
+            return text("找不到這個台灣地點，請加上縣市或區名，例如「天氣台北市」。")
+        return meteo(pos)
+
+    town = matches[0]
+    key = tw_weather.normalize(q) or "平鎮"
+    base = key.removesuffix("市").removesuffix("縣")
+    label = town.county
+    if town.county == "桃園市" and town.name in ("平鎮區", "楊梅區", "中壢區"):
+        base = town.name[:-1]
+        label = town.full
+    coords = CITIES.get(base) if key not in ("新竹縣", "嘉義縣") else None
+    try:
+        if coords:
+            return meteo((label, *coords))
+        return cwa(town)
+    except ERRORS as exc:
+        logger.warning(
+            "Weather %s unavailable (%s, HTTP %s)",
+            "Open-Meteo" if coords else "CWA",
+            type(exc).__name__,
+            getattr(getattr(exc, "response", None), "status_code", "-"),
+        )
+    try:
+        if coords:
+            return cwa(town)
+        pos = locate(town.name) if len(tw_weather.towns(town.name)) == 1 else None
+        if pos:
+            return meteo((town.full, *pos[1:]))
+    except ERRORS as exc:
+        logger.warning("Weather fallback unavailable (%s)", type(exc).__name__)
+    # Keep failures out of the five-minute success cache.
+    raise WeatherUnavailable(town.url)
+
+
+class WeatherUnavailable(Exception):
+    pass
 
 
 def translate(q, thai):
@@ -293,6 +364,8 @@ def lookup(cmd, q=""):
         if cmd in ("泰", "中"):
             return translate(q, cmd == "泰")
         return query(cmd, q, int(time.time() // 300))
+    except WeatherUnavailable as exc:
+        return text(f"暫時取不到最新天氣，請直接查看中央氣象署的當地天氣。\n{exc}")
     except ERRORS:
         return text(
             ("翻譯" if cmd in ("泰", "中") else cmd)

@@ -558,6 +558,24 @@ def test_club_membership_and_one_time_ticket(chat, monkeypatch):
     assert "oaMessage" in dump(chat("遊戲廳"))
 
 
+def test_weather_commands_and_menu(chat):
+    chat("開通")
+    for raw, arg in [
+        ("天氣", ""),
+        ("平鎮天氣", "平鎮"),
+        ("今天天氣", ""),
+        ("天氣 桃園市平鎮區", "桃園市平鎮區"),
+        ("台北天气", "台北"),
+    ]:
+        assert "查到資料" in dump(chat(raw, B))
+        bot.lookup.assert_called_with("天氣", arg)
+    assert "查到資料" in dump(
+        chat(extra={"type": "postback", "postback": views.action("天氣", "天氣")})
+    )
+    bot.lookup.assert_called_with("天氣", "")
+    assert commands.parse("好喜歡今天的天氣") == ("", "")
+
+
 def test_solo_is_always_isolated(chat):
     client = chat.client
     assert client.get("/club").status_code == 200

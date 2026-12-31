@@ -10,6 +10,7 @@ from urllib.parse import unquote
 import club
 import games
 import ledger
+import tw_weather
 from store import room
 from views import BASE, menu, panel, settings, text
 
@@ -46,7 +47,7 @@ ALIASES = {
     "明細": "明細 明细 查明細 查明细",
     "一筆勾銷": "一筆勾銷 一笔勾销 清帳 清账",
     "記帳教學": "記帳教學",
-    "天氣": "天氣 天气",
+    "天氣": "天氣 天气 今天天氣 今天天气 今日天氣 今日天气",
     "匯率": "日幣 日元 日圓 匯率 汇率 日币",
     "金價": "金價 金价 黃金 黄金 今日金價 今日金价 一錢多少 一钱多少 黃金一錢 金價一錢",
     "泰": "泰 泰文 翻泰文",
@@ -128,6 +129,8 @@ def parse(value):
         return "搶莊", "牛"
     if compact in BY_WORD:
         return BY_WORD[compact], ""
+    if compact.endswith(("天氣", "天气")) and tw_weather.towns(raw[:-2]):
+        return "天氣", raw[:-2].strip()
     for w in sorted(BY_WORD, key=len, reverse=True):
         cmd = BY_WORD[w]
         if cmd not in ARGS or not compact.startswith(w):

@@ -6,7 +6,7 @@
 
 | 用途 | 直接輸入 |
 |---|---|
-| 查詢 | 金價、日幣、天氣、天氣台北 |
+| 查詢 | 金價、日幣、天氣、天氣台北、平鎮天氣、天氣桃園市平鎮區 |
 | 翻譯 | 泰 你好、中 สวัสดี |
 | 開局 | 玩推、玩牛、骰子、試牌（推筒子單次試玩） |
 | 網頁遊戲 | 遊戲廳、網頁版、十點半、10點半 |
@@ -68,6 +68,8 @@ Python 3.11 以上，執行 `python -m pip install -r requirements.txt`，再執
 
 ## 資料來源與測試
 
-金價每次重新請求[黃金價格資訊站](https://www.goldlegend.com/tw/price)，交叉核對台灣日期、價目列和單位。主要來源無當日可驗證資料時才改查[久久銀樓桃園黃金條塊](https://99golden.tw/)每錢起價。兩者皆無當日資料就不報價。這是商家當日牌告，並非即時成交價。匯率採[比率網](https://www.findrate.tw/JPY/)臺銀現鈔賣出與 [Frankfurter](https://frankfurter.dev/) 參考匯率。天氣使用 [Open-Meteo](https://open-meteo.com/)。
+金價每次重新請求[黃金價格資訊站](https://www.goldlegend.com/tw/price)，交叉核對台灣日期、價目列和單位。主要來源無當日可驗證資料時才改查[久久銀樓桃園黃金條塊](https://99golden.tw/)每錢起價。兩者皆無當日資料就不報價。這是商家當日牌告，並非即時成交價。匯率採[比率網](https://www.findrate.tw/JPY/)臺銀現鈔賣出與 [Frankfurter](https://frankfurter.dev/) 參考匯率。天氣使用 [Open-Meteo](https://open-meteo.com/) 與[中央氣象署鄉鎮天氣](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6801000)，顯示台灣時間。輸入「天氣」預設查桃園市平鎮區。若地名重複，請加上縣市，例如「天氣台北市中正區」。已知地點的即時查詢失敗時，提供當地氣象署連結。
+
+台灣地名資料 `tw_towns.csv` 取自中央氣象署[鄉鎮名錄](https://www.cwa.gov.tw/Data/js/info/QuickSearch_C.js)與[縣市代碼及預設鄉鎮](https://www.cwa.gov.tw/Data/js/info/Info_County.js)。Render 啟動時會預先查詢平鎮一次，僅記錄資料來源或錯誤類別，不會發送 LINE 訊息。
 
 執行 `python -m pip install -r requirements-test.txt` 和 `python -m pytest -q`。測試使用替身與暫存資料庫，不向 LINE 發送訊息。控制台 verify_line 透過 LINE 官方驗證 API 檢查卡片格式與 Webhook 設定，不會向任何聊天室推送訊息。

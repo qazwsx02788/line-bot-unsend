@@ -36,7 +36,7 @@ from views import text
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 store = Store()
-VERSION = "2.7.1"
+VERSION = "2.7.2"
 club.register(app, lambda: store)
 LINE = "https://api.line.me/v2/bot"
 
@@ -537,8 +537,20 @@ def resume():
         time.sleep(60)
 
 
+def warm_weather():
+    """Exercise the default lookup once from the deployed host, without LINE."""
+    reply = lookup("天氣")
+    if reply.get("type") == "flex":
+        source = reply["contents"]["body"]["contents"][-1]["text"]
+        print("Weather lookup ready", source, flush=True)
+    else:
+        app.logger.warning("Weather lookup unavailable at startup")
+
+
 if os.getenv("CHANNEL_SECRET") and os.getenv("BOT_TEST") != "1":
     threading.Thread(target=resume, daemon=True).start()
+    if os.getenv("RENDER"):
+        threading.Thread(target=warm_weather, daemon=True).start()
 
 if __name__ == "__main__":
     app.run()
