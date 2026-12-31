@@ -44,10 +44,40 @@ def test_strength():
         "sT sJ sQ sK sA",
     ]
     assert [poker.rank(c.split())[0] for c in cases] == [0, 1, 2, 6, 4, 5, 6, 7, 8]
+
     assert poker.rank(cases[4].split()) == (4, 5)
     assert poker.rank(cases[6].split()) == (6, 13, 5)
     assert poker.rank(["c2", "d3", "h4", "d5", "h6"]) > poker.rank(cases[4].split())
     assert poker.rank(["cA", "dA", "hA", "d3", "cT"]) == (3, 14, 10, 3)
+
+
+@pytest.mark.parametrize("practice", [False, True])
+def test_same_shuffle_and_button_rules(monkeypatch, practice):
+    r = room()
+    t = casino.table(r)
+    poker.setup(t, r, "me", {}, practice)
+    if not practice:
+        for u in "ABCD":
+            move(r, u, "join")
+    p = t["poker"]
+    original = []
+
+    def record_shuffle(self, deck):
+        assert len(deck) == len(set(deck)) == 52
+        deck.reverse()
+        original.extend(reversed(deck))
+
+    monkeypatch.setattr(poker.secrets.SystemRandom, "shuffle", record_shuffle)
+    monkeypatch.setattr(poker.secrets, "choice", lambda order: order[2])
+    poker.start(t, practice)
+    h = p["hand"]
+    assert h["d"] == p["order"][2]
+    for i, x in enumerate(poker.clockwise(p["order"], h["d"])):
+        assert h["cards"][x] == [original[i], original[i + 5]]
+    while h["turn"]:
+        poker.act(p, "call" if poker.options(p)["call"] else "check")
+    assert h["board"] == [original[i] for i in [11, 12, 13, 15, 17]]
+    assert h["deck"] == original[18:][::-1]
 
 
 def test_heads_up(monkeypatch):

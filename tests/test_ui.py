@@ -16,7 +16,7 @@ def test_table_features(suite):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is optional")
-def test_frontend_with_api_fixtures():
+def test_frontend_with_api_fixtures(monkeypatch):
     client = app.app.test_client()
     token = ""
     records = []
@@ -49,6 +49,12 @@ def test_frontend_with_api_fixtures():
                 call("stand", seq=records[-1]["state"]["half"]["seq"])
         call("close")
     call("roll")
+    # Ensure a showdown even if the human is randomly assigned the big blind.
+    monkeypatch.setattr(
+        casino.poker,
+        "bot_choice",
+        lambda cards, board, opt, high, big: ("call" if opt["call"] else "check", None),
+    )
     call("open", mode="poker", buy=1000, small=5, big=10)
     call("start")
     while not records[-1]["state"]["finished"]:

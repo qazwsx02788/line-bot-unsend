@@ -128,7 +128,7 @@ def start(t, practice):
             # When the table shrinks, avoid charging the same big blind twice.
             d = old["bb"]
     else:
-        d = order[0] if practice else secrets.choice(order)
+        d = secrets.choice(order)
     ring = clockwise(order, d)
     small, big = (d, ring[0]) if len(order) == 2 else ring[:2]
     deck = [s + v for s in "shdc" for v in RANKS]
@@ -250,23 +250,19 @@ def act(p, op, target=None, auto=False):
     advance(p, u)
 
 
-def bot(p):
-    h = p["hand"]
-    opt = options(p)
-    u = h["turn"]
-    cards = h["cards"][u]
+def bot_choice(cards, board, opt, high, big):
+    """Only the acting player's two cards and public betting information."""
     strong = cards[0][1] == cards[1][1] or all(c[1] in "TJQKA" for c in cards)
-    if h["board"]:
-        strong = rank(cards + h["board"])[0] >= 2
+    if board:
+        strong = rank(cards + board)[0] >= 2
     roll = secrets.randbelow(100)
-    if opt["canRaise"] and h["high"] < p["big"] * 5 and roll < (32 if strong else 7):
-        act(p, "raise", min(opt["maximum"], opt["minimum"] + p["big"]))
-    elif not opt["call"]:
-        act(p, "check")
-    elif not strong and roll < (72 if opt["call"] > p["big"] * 4 else 24):
-        act(p, "fold")
-    else:
-        act(p, "call")
+    if opt["canRaise"] and high < big * 5 and roll < (32 if strong else 7):
+        return "raise", min(opt["maximum"], opt["minimum"] + big)
+    if not opt["call"]:
+        return "check", None
+    if not strong and roll < (72 if opt["call"] > big * 4 else 24):
+        return "fold", None
+    return "call", None
 
 
 def distribute(h):
@@ -338,7 +334,10 @@ def progress(r, t, practice, now, force=False):
     h = p["hand"]
     while h["turn"]:
         if practice and h["turn"] != "me":
-            bot(p)
+            action, amount = bot_choice(
+                h["cards"][h["turn"]][:], h["board"][:], options(p), h["high"], p["big"]
+            )
+            act(p, action, amount)
         elif force or (
             not practice and h.get("deadline") and h["deadline"] <= now * 1000
         ):
