@@ -68,7 +68,7 @@ Python 3.11 以上，執行 `python -m pip install -r requirements.txt`，再執
 
 ## 資料來源與測試
 
-金價每次重新請求[黃金價格資訊站](https://www.goldlegend.com/tw/price)，交叉核對台灣日期、價目列和單位。主要來源無當日可驗證資料時才改查[久久銀樓桃園黃金條塊](https://99golden.tw/)每錢起價。兩者皆無當日資料就不報價。這是商家當日牌告，並非即時成交價。匯率採[比率網](https://www.findrate.tw/JPY/)臺銀現鈔賣出與 [Frankfurter](https://frankfurter.dev/) 參考匯率。天氣使用 [Open-Meteo](https://open-meteo.com/) 與[中央氣象署鄉鎮天氣](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6801000)，顯示台灣時間。輸入「天氣」預設查桃園市平鎮區。若地名重複，請加上縣市，例如「天氣台北市中正區」。已知地點的即時查詢失敗時，提供當地氣象署連結。
+金價每次重新請求[黃金價格資訊站](https://www.goldlegend.com/tw/price)，交叉核對台灣日期、價目列和單位。主要來源無當日可驗證資料時才改查[久久銀樓桃園黃金條塊](https://99golden.tw/)每錢起價。兩者皆無當日資料就不報價。這是商家當日牌告，並非即時成交價。匯率採[比率網](https://www.findrate.tw/JPY/)臺銀現鈔賣出與 [Frankfurter](https://frankfurter.dev/) 參考匯率。天氣使用 [Open-Meteo](https://open-meteo.com/) 與[中央氣象署鄉鎮天氣](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6801000)，顯示台灣時間。輸入「天氣」預設查桃園市平鎮區。卡片會標示降雨機率的時段與風速（公尺／秒）。Open-Meteo 顯示本小時降雨機率與目前風速，中央氣象署顯示三小時預報。缺值時顯示「暫無資料」。若地名重複，請加上縣市，例如「天氣台北市中正區」。已知地點的即時查詢失敗時，提供當地氣象署連結。
 
 台灣地名資料 `tw_towns.csv` 取自中央氣象署[鄉鎮名錄](https://www.cwa.gov.tw/Data/js/info/QuickSearch_C.js)與[縣市代碼及預設鄉鎮](https://www.cwa.gov.tw/Data/js/info/Info_County.js)。Render 啟動時會預先查詢平鎮一次，僅記錄資料來源或錯誤類別，不會發送 LINE 訊息。
 

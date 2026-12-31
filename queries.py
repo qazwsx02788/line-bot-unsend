@@ -12,7 +12,7 @@ import requests
 from bs4 import BeautifulSoup
 
 import tw_weather
-from views import JADE, label, panel, text
+from views import JADE, box, label, panel, text
 
 logger = logging.getLogger(__name__)
 TZ = timezone(timedelta(hours=8))
@@ -23,6 +23,7 @@ FX = "https://api.frankfurter.dev/v2/rate/JPY/TWD"
 GEO = "https://geocoding-api.open-meteo.com/v1/search"
 WEATHER = "https://api.open-meteo.com/v1/forecast"
 CWA = "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_T_{}.js"
+CWA_FORECAST = "https://www.cwa.gov.tw/V8/C/W/Town/MOD/3hr/{}_3hr_PC.html"
 CITIES = {
     "台北": (25.0375, 121.5637),
     "新北": (25.012, 121.465),
@@ -223,19 +224,72 @@ def query(cmd, q, bucket):
     return weather(q)
 
 
+def weather_card(
+    title, detail, provider, url, rain, wind, start, hours, wind_now=False
+):
+    def reading(value, maximum, unit):
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return "暫無資料"
+        if isinstance(value, bool) or not 0 <= num <= maximum:
+            return "暫無資料"
+        return f"{round(num, 1):g}{unit}"
+
+    def tile(name, value, when, color):
+        return box(
+            "vertical",
+            [
+                label(name, "sm", JADE, True),
+                label(value, "lg", bold=True),
+                label(when, "xs", "#45635F"),
+            ],
+            flex=1,
+            paddingAll="10px",
+            cornerRadius="12px",
+            backgroundColor=color,
+            spacing="xs",
+        )
+
+    end = start + timedelta(hours=hours)
+    period = f"{start:%H:%M}–{end:%H:%M}"
+    rain = reading(rain, 100, "%")
+    wind = reading(wind, 150, " m/s")
+    row = box(
+        "horizontal",
+        [
+            tile("降雨機率", rain, period, "#E4F2FE"),
+            tile("風速", wind, "目前" if wind_now else period, "#E1F4ED"),
+        ],
+        spacing="sm",
+    )
+    return panel(
+        "生活查詢    /    台灣天氣",
+        title,
+        [detail, row, label(provider + " · 台灣時間", "xs", JADE, True)],
+        [("看資料來源", url), ("回選單", "選單")],
+        alt=f"台灣天氣｜{title} · {period} 降雨機率 {rain} · {'目前' if wind_now else '預報'}風速 {wind}",
+    )
+
+
 def meteo(pos):
     loc, lat, lon = pos
-    now = get(
+    data = get(
         WEATHER,
         latitude=lat,
         longitude=lon,
-        current="temperature_2m,weather_code",
+        current="temperature_2m,weather_code,wind_speed_10m",
+        hourly="precipitation_probability",
+        forecast_hours=3,
+        wind_speed_unit="ms",
         timezone="Asia/Taipei",
-    ).json()["current"]
+    ).json()
+    now = data["current"]
+    clock = datetime.now(TZ)
     at = datetime.fromisoformat(now["time"])
     if not at.tzinfo:
         at = at.replace(tzinfo=TZ)
-    if not -timedelta(minutes=5) <= datetime.now(TZ) - at <= timedelta(hours=2):
+    if not -timedelta(minutes=5) <= clock - at <= timedelta(hours=2):
         raise ValueError("stale weather")
     temp = float(now["temperature_2m"])
     if not -40 <= temp <= 60:
@@ -256,19 +310,41 @@ def meteo(pos):
         if code >= 95
         else "有雨"
     )
-    return info(
-        "台灣天氣",
+    # Open-Meteo labels each probability with the END of the preceding hour.
+    start = clock.replace(minute=0, second=0, microsecond=0)
+    end = (start + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+    hourly = data.get("hourly") or {}
+    try:
+        rain = hourly["precipitation_probability"][hourly["time"].index(end)]
+    except (KeyError, ValueError, IndexError, TypeError, AttributeError):
+        rain = None
+    wind = now.get("wind_speed_10m")
+    if data.get("current_units", {}).get("wind_speed_10m", "m/s") != "m/s":
+        wind = None
+    return weather_card(
         f"{loc}   {temp:g}°C",
         sky + f"  ·  {at.astimezone(TZ):%Y-%m-%d %H:%M}",
-        "Open-Meteo · 台灣時間",
+        "Open-Meteo",
         "https://open-meteo.com/",
+        rain,
+        wind,
+        start,
+        1,
+        wind_now=True,
     )
 
 
 def cwa(town):
     data = get(CWA.format(town.county_id)).text
     title, detail = tw_weather.conditions(data, town, datetime.now(TZ))
-    return info("台灣天氣", title, detail, "中央氣象署 · 台灣時間", town.url)
+    try:
+        html = get(CWA_FORECAST.format(town.code)).text
+        start, rain, wind = tw_weather.forecast(html, datetime.now(TZ))
+    except ERRORS as exc:
+        logger.warning("CWA forecast unavailable (%s)", type(exc).__name__)
+        now = datetime.now(TZ)
+        start, rain, wind = now.replace(hour=now.hour // 3 * 3, minute=0), None, None
+    return weather_card(title, detail, "中央氣象署", town.url, rain, wind, start, 3)
 
 
 def weather(q):

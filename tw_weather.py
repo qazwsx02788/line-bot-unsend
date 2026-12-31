@@ -6,6 +6,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
 
+from bs4 import BeautifulSoup
+
 
 class Town(NamedTuple):
     county_id: str
@@ -93,4 +95,34 @@ def conditions(data, town, now):
         details.append(f"濕度 {values['RH']}%")
     if "Rain" in values and 0 <= float(values["Rain"]) <= 500:
         details.append(f"雨量 {values['Rain']} mm")
-    return f"{town.full}   {temp:g}°C", "  ·  ".join(details + [f"{at:%Y-%m-%d %H:%M}"])
+    return f"{town.full}   {temp:g}°C", "\n".join(
+        part for part in ("  ·  ".join(details), f"{at:%Y-%m-%d %H:%M}") if part
+    )
+
+
+def forecast(html, now):
+    """Use the date and time headers, since forecast cells span multiple hours."""
+    soup = BeautifulSoup(html, "html.parser")
+
+    def value(field, header):
+        cell = soup.select_one(f'td[headers~="PC3_{field}"][headers~="{header}"]')
+        return cell.get_text(strip=True) if cell else ""
+
+    start = now.replace(hour=now.hour // 3 * 3, minute=0, second=0, microsecond=0)
+    for at in (start, start + timedelta(hours=3)):
+        day = next(
+            (
+                h
+                for h in soup.find_all("th", id=re.compile(r"^PC3_D\d+$"))
+                if h.get_text(strip=True).startswith(at.strftime("%m/%d"))
+            ),
+            None,
+        )
+        if day is None:
+            continue
+        header = f"{day['id']}H{at:%H}"
+
+        rain, wind = value("Po", header), value("MS", header)
+        if rain or wind:
+            return at, rain[:-1] if rain.endswith("%") else None, wind
+    raise ValueError("no matching CWA forecast period")

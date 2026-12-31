@@ -36,7 +36,7 @@ from views import text
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 store = Store()
-VERSION = "2.7.2"
+VERSION = "2.7.3"
 club.register(app, lambda: store)
 LINE = "https://api.line.me/v2/bot"
 
@@ -542,7 +542,8 @@ def warm_weather():
     reply = lookup("天氣")
     if reply.get("type") == "flex":
         source = reply["contents"]["body"]["contents"][-1]["text"]
-        print("Weather lookup ready", source, flush=True)
+        forecast = "partial" if "暫無資料" in reply["altText"] else "complete"
+        print("Weather lookup ready", source, "rain/wind", forecast, flush=True)
     else:
         app.logger.warning("Weather lookup unavailable at startup")
 
