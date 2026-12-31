@@ -7,17 +7,17 @@ import time
 import animation
 import games
 import ledger
+import poker
 import table_chat
 import tenhalf
 
-MODES = {"niu": "妞妞", "tile": "推筒子", "half": "十點半"}
+MODES = {"niu": "妞妞", "tile": "推筒子", "half": "十點半", "poker": "德州撲克"}
 PACKS = {"niu": "牛", "tile": "推", "half": "半"}
 BOT = "practice-house"
 IDLE = 900
 
 
-class MoveError(ValueError):
-    pass
+MoveError = poker.MoveError
 
 
 def table(r):
@@ -29,6 +29,8 @@ def table(r):
 
 def close(r, practice=False):
     t = r.get("club", {})
+    if poker.active(t) and not practice:
+        poker.progress(r, t, False, time.time(), force=True)
     if t.get("pending") and not practice:
         # Leaving a group after seeing a bad hand cannot erase the round.
         settle(r, t, False, time.time())
@@ -38,6 +40,11 @@ def close(r, practice=False):
 def remove_user(r, uid):
     t = r.get("club")
     if t:
+        if t.get("poker"):
+            poker.leave(t, uid)
+            if not t["poker"]["order"]:
+                close(r)
+            return
         if t.get("owner") == uid:
             close(r)
         elif not t.get("pending"):
@@ -45,13 +52,19 @@ def remove_user(r, uid):
 
 
 def due(t, now):
+    if poker.active(t):
+        deadline = t["poker"]["hand"].get("deadline")
+        return bool(deadline and now * 1000 >= deadline)
     deadline = t.get("pending", {}).get("deadline")
     return bool(deadline and now * 1000 >= deadline)
 
 
 def expire(r, now):
     t = r.get("club", {})
-    if due(t, now) and (t["mode"] != "half" or tenhalf.expire_turns(r, t, now)):
+    if poker.active(t):
+        if due(t, now):
+            poker.progress(r, t, False, now)
+    elif due(t, now) and (t["mode"] != "half" or tenhalf.expire_turns(r, t, now)):
         settle(r, t, False, now)
     if r.get("club", {}).get("until", now + 1) <= now:
         close(r)
@@ -202,6 +215,8 @@ def settle(r, t, practice, now):
 
 
 def capacity(mode):
+    if mode == "poker":
+        return poker.LIMIT
     game = PACKS[mode]
     return games.TOTAL[game] // games.HAND_SIZE[game]
 
@@ -248,9 +263,13 @@ def move(r, u, data, practice=False, now=None):
     if op == "open":
         mode = data.get("mode")
         if not isinstance(mode, str) or mode not in MODES:
-            raise MoveError("請選擇妞妞、十點半或推筒子。")
+            raise MoveError("請選擇有效的牌桌遊戲。")
         if t.get("owner"):
             raise MoveError("這桌已有人坐莊，請重新整理。")
+        if mode == "poker":
+            poker.setup(t, r, u, data, practice)
+            t.update(until=now + IDLE, id=secrets.token_hex(10))
+            return
         if r.get("game") and r["game"]["mode"] == PACKS[mode]:
             raise MoveError("聊天室正使用這副牌，請先在聊天室下莊。")
         if practice:
@@ -269,6 +288,15 @@ def move(r, u, data, practice=False, now=None):
         raise MoveError("請先選一位桌主。")
     if op in ("deal", "next", "close", "lock") and t["owner"] != u and not practice:
         raise MoveError("只有桌主可以操作。")
+    if t.get("poker"):
+        if op == "close":
+            if poker.active(t) and not practice:
+                raise MoveError("這手牌結算後才能結束牌桌。")
+            close(r, practice)
+        else:
+            poker.move(r, t, u, data, practice, now)
+            t["until"] = now + IDLE
+        return
     if t.get("pending"):
         if t["mode"] == "half" and op in ("hit", "stand"):
             p = t["pending"]
@@ -326,6 +354,8 @@ def move(r, u, data, practice=False, now=None):
 
 def view(r, u, practice=False, visitors=None):
     t = table(r)
+    if t.get("poker"):
+        return poker.view(r, t, u, practice, visitors or {})
     host = t.get("owner")
     mode = t.get("mode")
     finished = t.get("finished", False)

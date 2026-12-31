@@ -117,6 +117,12 @@ def inventory(r):
             body.append(f"尚未發牌 · 共 {TOTAL[mode]} 張")
         else:
             body.append(meter(dict(g, mode=mode), report=True))
+    body.append(label("德州撲克 · 每手重洗 52 張", "sm", JADE, True))
+    h = r.get("club", {}).get("poker", {}).get("hand")
+    if h:
+        body.append(
+            f"底牌 {2 * len(h['order'])} 張 · 公共牌 {len(h['board'])} 張 · 燒牌 {h['street']} 張 · 剩 {len(h['deck'])} 張"
+        )
     body.append("十點半按實際要牌張數扣牌。各遊戲發出的牌都算已發。")
     return panel(
         "聚樂所    /    本聊天室",

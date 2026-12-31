@@ -203,7 +203,7 @@ function createTableChat({bearer,notice}){
    show([])
   }
   accept(batch);
-  const turn=s.half?.myTurn?"輪到你要牌或停牌":s.deal&&s.mode==="niu"&&s.pick===null&&s.private.length?"輪到你組牌":"";
+  const turn=s.poker?.options?"輪到你下注":s.half?.myTurn?"輪到你要牌或停牌":s.deal&&s.mode==="niu"&&s.pick===null&&s.private.length?"輪到你組牌":"";
   $("turnHint").hidden=!turn;$("turnHint").textContent=turn+"　回牌桌 ›"
  }
  $("chatBtn").onclick=()=>{

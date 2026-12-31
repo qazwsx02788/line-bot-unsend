@@ -7,10 +7,12 @@
 <title>聚樂所 · Grand Royale</title>
 <link rel="stylesheet" href="/static/club/royale.css?v=271">
 <link rel="stylesheet" href="/static/club/chat.css?v=271">
-<script src="/static/club/sound.js?v=271" defer></script>
-<script src="/static/club/chat.js?v=271" defer></script>
+<link rel="stylesheet" href="/static/club/poker.css?v=280">
+<script src="/static/club/sound.js?v=280" defer></script>
+<script src="/static/club/chat.js?v=280" defer></script>
 <script src="/static/club/oval.js?v=271" defer></script>
-<script src="/static/club/table.js?v=271" defer></script>
+<script src="/static/club/poker.js?v=280" defer></script>
+<script src="/static/club/table.js?v=280" defer></script>
 <script src="/static/club/strip.js" defer></script>
 </head>
 <body>
@@ -25,7 +27,7 @@
 <header>
 <div class="logo"><svg><use href="#crown"/></svg><div>聚樂所<small>GRAND ROYALE</small></div></div>
 <nav id="tabs" aria-label="遊戲切換">
-<button data-mode="niu" class="on">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="half">十點半</button><button data-mode="dice">骰子</button>
+<button data-mode="niu" class="on">妞妞</button><button data-mode="tile">推筒子</button><button data-mode="half">十點半</button><button data-mode="dice">骰子</button><button data-mode="poker">德州撲克</button>
 </nav>
 <div class="tools"><span id="room">連線中</span>
 <button id="chatBtn" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M7 11h.2m4.7 0h.2m4.7 0h.2"/></svg>桌聊<sup id="unread" hidden></sup></button>
@@ -47,6 +49,27 @@
 <div class="ornament">✦</div>
 <div class="surface">
 <canvas id="oval" aria-label="圍桌牌局" role="img"></canvas>
+<div id="pokerTable" hidden>
+<div class="pCloth"></div>
+<div id="pokerSeats"></div>
+<div id="pokerCenter">
+<div class="pBrand">♠　GRAND ROYALE　♠</div>
+<div id="pokerPot"></div>
+<div id="pokerBoard" aria-label="公共牌"></div>
+<div id="pokerStreet"></div>
+</div>
+<form id="pokerSetup" hidden>
+<div class="pFan" aria-hidden="true"><img src="/club/art/sA.png" alt=""><img src="/club/art/hA.png" alt=""></div>
+<small>NO LIMIT　·　2 – 9 人</small>
+<h2>德州撲克</h2>
+<div class="pFields">
+<label>每人帶入<input id="pBuy" inputmode="numeric" maxlength="6" value="1000" required></label>
+<label>小盲<input id="pSmall" inputmode="numeric" maxlength="6" value="5" required></label>
+<label>大盲<input id="pBig" inputmode="numeric" maxlength="6" value="10" required></label>
+</div>
+<button class="gold" id="pOpen">開桌</button>
+</form>
+</div>
 <div id="speech" aria-live="polite"></div>
 <div id="rack" role="group" aria-label="我的五張牌，選三張組牛" hidden></div>
 </div>
@@ -55,6 +78,7 @@
 </div>
 </section>
 <section class="console">
+<div id="pokerActions" hidden></div>
 <div id="odds" hidden aria-label="十點半倍率">
 <span>普通 <b>×1</b></span><span>十點半 <b>×2</b></span><span>過五關 <b>×5</b></span><span>五張半 <b>×10</b></span>
 </div>

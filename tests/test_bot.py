@@ -657,7 +657,62 @@ def test_retired_game_absent(chat):
         assert "百家樂" not in dump(view)
     html = chat.client.get("/club").get_data(as_text=True)
     assert "百家樂" not in html and "baccarat" not in html
-    assert html.count("data-mode=") == 4
+    assert html.count("data-mode=") == 5
+
+
+def test_poker_invite(chat, monkeypatch):
+    monkeypatch.setattr(club, "bot_id", lambda: "@fixture")
+    monkeypatch.setattr(club, "member", lambda gid, uid: ("玩家", None))
+    chat("開通")
+    assert "game=poker" in dump(chat("德州撲克"))
+    assert "game=poker" in dump(chat("德撲", gid=None))
+    code = next(iter(bot.store.read()["invites"]))
+    assert "?game=poker#ticket=" in dump(chat("入桌 " + code, A, None))
+
+
+def test_holdem_group_api(chat, monkeypatch):
+    import time
+
+    import poker
+
+    chat("開通")
+    monkeypatch.setattr(poker.secrets, "choice", lambda order: order[0])
+    visits = bot.store.mutate(
+        lambda db: {uid: club.session(db, G, uid, time.time()) for uid in (A, B, C)}
+    )
+
+    def call(user, op, status=200, **args):
+        current = chat.state()["club"]
+        res = chat.client.post(
+            "/club/api",
+            headers={"Authorization": "Bearer " + visits[user]["token"]},
+            json={
+                "id": current["id"],
+                "round": current["round"],
+                "seq": current.get("poker", {}).get("seq"),
+                "op": op,
+                **args,
+            },
+        )
+        assert res.status_code == status
+        assert all(uid not in dump(res.json) for uid in (A, B, C))
+        return res.json.get("state")
+
+    call(A, "open", mode="poker", buy=200, small=2, big=4)
+    call(B, "join")
+    own = call(A, "start")
+    assert len(own["seats"][0]["cards"]) == 2 and not own["seats"][1]["cards"]
+    assert all(not x["cards"] for x in call(C, "state")["seats"])
+    call(C, "join", 409)
+    call(B, "allin", 409)
+    call(A, "raise", amount=36)
+    call(A, "close", 409)
+    result = call(B, "fold")
+    assert result["finished"] and result["seats"][1]["delta"] == -4
+    assert chat.state()["ledger"][0][:3] == [B, A, 4]
+    call(B, "fold", 409)
+    call(A, "close")
+    assert len(chat.state()["ledger"]) == 1
 
 
 def test_half_invite(chat, monkeypatch):

@@ -1,14 +1,15 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const games = {niu:["妞妞","NIU NIU"],tile:["推筒子","TILES"],half:["十點半","TEN AND A HALF"],dice:["骰子","DICE"]};
+const games = {niu:["妞妞","NIU NIU"],tile:["推筒子","TILES"],half:["十點半","TEN AND A HALF"],dice:["骰子","DICE"],poker:["德州撲克","TEXAS HOLD’EM"]};
 const fmt = x => Number(x).toLocaleString("zh-TW",{maximumFractionDigits:2});
 const cash=x=>"$"+fmt(Math.abs(x));
 const signed=x=>(x>0?"+":x<0?"−":"")+cash(x);
 let token="", state=null, mode="niu", busy=false, poll=false, revision=0, lastRoll="", toastTime, timer;
 
 const liveLink=location.hash.includes("ticket=")||location.search.includes("room=")||location.search.includes("liff.");
-const halfEntry=new URLSearchParams(location.search).get("game")==="half";
-const practiceKey=halfEntry?"royale.demo.half":"royale.demo", liveKey="royale.visit";
+const requested=new URLSearchParams(location.search).get("game");
+const entry=["poker","half"].includes(requested)?requested:"";
+const practiceKey="royale.demo"+(entry?"."+entry:""), liveKey="royale.visit";
 function node(tag,cls,value){
  const el=document.createElement(tag); if(cls)el.className=cls; if(value!==undefined)el.textContent=value; return el;
 }
@@ -17,15 +18,16 @@ function read(k){try{return sessionStorage.getItem(k)}catch{return null}}
 function toast(s){$("toast").textContent=s;$("toast").hidden=false;clearTimeout(toastTime);toastTime=setTimeout(()=>$("toast").hidden=true,3700)}
 function modal(title,body,yes="知道了",action=null){
  $("heading").textContent=title;$("body").textContent=body;$("confirm").textContent=yes;
- $("confirm").onclick=()=>{$("modal").close();if(action)action()};$("modal").showModal()
+ $("confirm").onclick=()=>{$("modal").close();if(action)return action()};$("modal").showModal()
 }
 $("hide").onclick=()=>$("modal").close();
 $("helpBtn").onclick=()=>modal("玩法 · "+games[mode][0],({
  niu:"每人五張，A 算 1，J、Q、K 算 10。點選三張湊 10、20 或 30，剩下兩張相加看個位。再點一次可取消。湊不出來按「我沒有牛」。群組發牌後 30 秒未確認會自動組牌。牛牛 3 倍、牛 8 和牛 9 為 2 倍，其他 1 倍。輸家按贏家牌型支付，同分平手。",
  tile:"每人兩張麻將，一到九筒加白板各四張。白板算半點，總點數取除以十的餘數。對子勝散牌，白板對最大。同分平手，勝方得一倍。",
  half:"52 張，含莊最多 10 人。每人一張暗牌，補牌公開。A 算 1，2 到 10 照牌面，J、Q、K 各半點。閒家依序要牌或停牌，莊家最後。每次有 30 秒，逾時停牌。試玩不限時。\n\n一般比點 1 倍，十點半 2 倍，五張沒爆叫過五關 5 倍，五張正好十點半叫五張半 10 倍。越後面的牌型越大。同牌型比點，同點莊贏。莊閒都按贏家倍率，取一種。閒家爆牌只輸原注，即使莊家也爆。\n\n滿五張或到十點半自動停牌，超過就爆牌。押 $100 過五關勝出贏 $500。",
+ poker:PokerTable.help,
  dice:"按「擲骰子」全桌同步看結果。擲骰子不記帳。"
-})[mode]+(mode==="dice"?"":"\n\n每局重新下注，封盤前能改注。封盤後從莊家下一位順時針開牌，依下注順序逐家翻牌，莊家最後開。群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩由四位電腦陪玩，不入帳。"));
+})[mode]+(["dice","poker"].includes(mode)?"":"\n\n每局重新下注，封盤前能改注。封盤後從莊家下一位順時針開牌，依下注順序逐家翻牌，莊家最後開。群組每局自動記帳，可在 LINE 查帳。桌主 15 分鐘未操作自動散桌，未開的注取消。試玩由四位電腦陪玩，不入帳。"));
 const tableChat=createTableChat({bearer:()=>token,notice:toast});
 Oval.onSeats(tableChat.position);
 const gameSound=createClubSound({
@@ -57,6 +59,7 @@ async function api(op,extra={}){
  }finally{clearTimeout(t)}
 }
 function stop(msg){
+ PokerTable.clear();
  $("tally").hidden=true;
  if($("totals").open)$("totals").close();
  $("netRows").replaceChildren();$("myNet").textContent="";
@@ -95,11 +98,11 @@ async function move(op,args={}){
 async function init(){
  try{
  const params=new URLSearchParams(location.search);
- if(halfEntry)mode="half";
+ if(entry)mode=entry;
  const key=new URLSearchParams(location.hash.slice(1)).get("ticket");
  const fromLive=liveLink||params.has("live");
  if(key){
-  history.replaceState(null,"","/club?live=1"+(halfEntry?"&game=half":""));
+  history.replaceState(null,"","/club?live=1"+(entry?"&game="+entry:""));
   state=await api("ticket",{key});
  }else if(liveLink){
   const cfg=await (await fetch("/club/config")).json();
@@ -108,15 +111,15 @@ async function init(){
   await window.liff.init({liffId:cfg.liff});
   if(!window.liff.isLoggedIn()){window.liff.login({redirectUri:location.href});return}
   state=await api("liff",{code:new URL(location.href).searchParams.get("room"),token:window.liff.getIDToken()});
-  history.replaceState(null,"","/club?live=1"+(halfEntry?"&game=half":""));
+  history.replaceState(null,"","/club?live=1"+(entry?"&game="+entry:""));
  }else{
   token=read(fromLive?liveKey:practiceKey)||"";
   if(token){try{state=await api("state")}catch{token=""}}
   if(!state&&fromLive)throw new Error("連線已結束，請重新領票。");
   if(!state)state=await api("practice");
  }
- if(state.practice&&halfEntry&&state.mode&&state.mode!=="half")state=await api("practice");
- if(state.practice&&!state.mode)state=await api("open",{mode});
+ if(state.practice&&entry&&state.mode&&state.mode!==entry)state=await api("practice");
+ if(state.practice&&!state.mode&&mode!=="poker")state=await api("open",{mode});
  if(!state.practice){timer=setInterval(sync,1800);document.addEventListener("visibilitychange",sync)}
  render()
  }catch(e){stop(e.message||"請重新整理或從 LINE 進入")}
@@ -278,7 +281,7 @@ function totals(s,playing){
  $("netRows").replaceChildren();$("rows").replaceChildren();
  for(const p of s.seats){
   const value=Oval.runningTotal(p,revealing);
-  const name=p.name+(p.host?" · 莊":"")+(p.me&&!s.practice?" (你)":"");
+  const name=p.name+(p.host?(s.poker?" · 桌主":" · 莊"):"")+(p.me&&!s.practice?" (你)":"");
   const delta=revealing?null:p.delta;
   const cells=[[name,0],[delta==null?"—":signed(delta),delta],[signed(value),value]];
   for(const id of ["rows","netRows"]){
@@ -311,6 +314,11 @@ function render(){
  $("rack").hidden=true;$("rack").replaceChildren();
  $("stage").className=mode;
  tableChat.receive(s);gameSound.update();
+ if(mode==="poker"){
+  cancelAnimationFrame(animationId);displayed=collect=null;Oval.update(null);
+  PokerTable.render(s);return
+ }
+ PokerTable.clear();
  const playing=stage(s,dice);
  const wait=s.waitUntil*1000-clockNow();
  $("exit").disabled=!!s.deal||playing||wait>0;
@@ -351,7 +359,7 @@ function render(){
  if(!playing)for(const h of s.hands)$("more").append(node("span","",h.title+"　"+h.cards.map(faceName).join(" ")+"　"+h.score))
 }
 $("logout").onclick=()=>modal("離開牌桌","離開畫面不會取消已下的注或替你下莊。要重新進入，請再向機器人領票。","離開",()=>{save(liveKey,"");location.replace("/club?demo=1")});
-$("exit").onclick=()=>modal("結束牌桌","取消未開的注，已結算的金額會保留在公帳。","確定下莊",()=>move("close"));
+$("exit").onclick=()=>modal("結束牌桌",state.practice?"結束本次練習並清除試玩紀錄。":"取消未開的注，已結算的金額會保留在公帳。","確定結束",()=>move("close"));
 document.querySelectorAll("[data-chip]").forEach(b=>b.onclick=()=>{$("amount").value=b.dataset.chip;markChip()});
 function markChip(){document.querySelectorAll("[data-chip]").forEach(b=>b.classList.toggle("pick",b.dataset.chip===$("amount").value))}
 $("amount").oninput=markChip;
@@ -361,6 +369,6 @@ document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=async()=>{
  if(state.practice&&state.mode)await move("close");
  if(!state||state.mode)return;
  mode=b.dataset.mode;lastRoll="";
- if(state.practice&&mode!=="dice")await move("open",{mode});else render();
+ if(state.practice&&!["dice","poker"].includes(mode))await move("open",{mode});else render();
 });
 init();

@@ -3,7 +3,7 @@
 // to one element only.
 function createClubSound({allowed,changed,notice}){
  const url=k=>"/static/sfx/"+k+".mp3";
- const names=["deal","tile","dice"];
+ const names=["deal","tile","dice","chips","pot"];
  const bytes=new Map(),buffers=new Map(),loading=new Map(),sources=new Set();
  const ios=/iPhone|iPad|iPod/.test(window.navigator?.userAgent||"")||
   (window.navigator?.platform==="MacIntel"&&window.navigator.maxTouchPoints>1);
@@ -133,7 +133,7 @@ function createClubSound({allowed,changed,notice}){
  function gesture(e){
   if(e.target?.closest?.("#audio"))return;
   unlock();
-  if(native&&!mediaReady&&canPlay()&&e.type==="click"&&e.target?.closest?.("#primary,[data-chip],#secondary")){
+  if(native&&!mediaReady&&canPlay()&&e.type==="click"&&e.target?.closest?.("#primary,[data-chip],#secondary,#pokerActions button,#pokerSetup button")){
    media(currentCue(),true)
   }
  }

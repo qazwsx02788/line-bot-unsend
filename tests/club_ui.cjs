@@ -13,6 +13,7 @@ class Node{
  addEventListener(){}
  get clientWidth(){return 370}
  get clientHeight(){return 430}
+ getBoundingClientRect(){return {width:370,height:430,left:0,top:0}}
  getContext(){return ctx}
  constructor(data={}) {this.dataset=data;this.children=[];this.style={setProperty(){}};this.classList={toggle(){}};this.value='100'}
  replaceChildren(...args){this.children=args}
@@ -45,7 +46,7 @@ fetch:async(path,opts)=>{
  if(next.state.reveal)now=next.state.reveal.start-350;
  return {ok:true,json:async()=>({token:"demo-this",state:next.state})}
 }};
-for(const f of ["chat","sound","oval"])vm.runInNewContext(fs.readFileSync('static/club/'+f+'.js','utf8'),context);
+for(const f of ["chat","sound","oval","poker"])vm.runInNewContext(fs.readFileSync('static/club/'+f+'.js','utf8'),context);
 context.window.AudioContext=class{
  state="running";currentTime=0;
  decodeAudioData(data){return Promise.resolve(data)}
@@ -100,7 +101,7 @@ setImmediate(async()=>{
  assert.equal(get('primary').textContent,'下注並發牌');
  assert.match(get('counter').textContent,/52/);
  await sendAtTable("niu");
- assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','half','dice']);
+ assert.deepEqual(selectors['[data-mode]'].map(b=>b.dataset.mode),['niu','tile','half','dice','poker']);
  selectors['[data-chip]'][1].onclick();
  await get('primary').onclick();
  await new Promise(resolve=>setImmediate(resolve));
@@ -137,6 +138,24 @@ setImmediate(async()=>{
  assert.equal(get('primary').textContent,'下注並發牌');
  for(const b of selectors['[data-mode]'].slice(1)){
     await b.onclick();
+    if(b.dataset.mode==="poker"){
+     assert.equal(get("pokerSetup").hidden,false);
+     get("pBuy").value="1000";get("pSmall").value="5";get("pBig").value="10";
+     await get("pokerSetup").onsubmit({preventDefault(){}});
+     assert.equal(get("pokerSeats").children.length,5);
+     const controls=()=>get("pokerActions").children.at(-1).children;
+     await controls()[0].onclick();
+     while(recordings.length){
+      assert.equal(get("pokerBoard").children.length,5);
+      assert.equal(controls()[0].textContent,"棄牌");
+      await controls()[1].onclick();
+      if(get("modal").open)await get("confirm").onclick()
+     }
+     assert.equal(get("pokerStreet").textContent,"本手結束");
+     assert.equal(get("pokerBoard").children.filter(c=>c.children.length).length,5);
+     vm.runInNewContext("PokerTable.clear()",context);
+     continue
+    }
     await sendAtTable(b.dataset.mode);
     assert.equal(get('totals').open,false);
     assert.equal(get('tally').hidden,b.dataset.mode==='dice');

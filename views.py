@@ -142,7 +142,7 @@ def menu(*, show_settings=False):
     if show_settings:
         actions.append(("設定", "設定"))
     actions.extend([("牌數統計", "牌數"), ("圖解手冊", BASE + "/guide")])
-    actions.append(("網頁遊戲廳", "遊戲廳"))
+    actions.extend([("網頁遊戲廳", "遊戲廳"), ("德州撲克", "德州撲克")])
     return panel(
         "聚樂所    /    CLUBHOUSE",
         "今天想玩什麼？",

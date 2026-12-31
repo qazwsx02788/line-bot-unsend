@@ -49,6 +49,12 @@ def test_frontend_with_api_fixtures():
                 call("stand", seq=records[-1]["state"]["half"]["seq"])
         call("close")
     call("roll")
+    call("open", mode="poker", buy=1000, small=5, big=10)
+    call("start")
+    while not records[-1]["state"]["finished"]:
+        p = records[-1]["state"]["poker"]
+        assert p["options"]
+        call("call" if p["options"]["call"] else "check", seq=p["seq"])
     subprocess.run(
         ["node", "tests/club_ui.cjs"],
         input=json.dumps(records).encode(),

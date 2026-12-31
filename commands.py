@@ -121,6 +121,17 @@ def parse(value):
     force = raw.startswith(("!", "/"))
     raw = raw.lstrip("!/").strip()
     compact = raw.lower()
+    if compact in (
+        "德州",
+        "德撲",
+        "德扑",
+        "德州撲克",
+        "德州扑克",
+        "玩德州",
+        "holdem",
+        "poker",
+    ):
+        return "遊戲廳", "poker"
     if re.fullmatch(r"玩?(?:十|10)[點点]半", compact):
         return "遊戲廳", "half"
     if compact in ("玩推", "玩推筒子", "開推", "开推"):
